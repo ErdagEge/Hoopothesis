@@ -1,0 +1,39 @@
+"""Keep the layers separate, so models and interfaces can be swapped independently."""
+
+import ast
+from pathlib import Path
+
+import pytest
+
+SOURCE = Path(__file__).parents[1] / "src" / "hoopothesis"
+INTERFACE = {"streamlit", "plotly", "dash", "fastapi"}
+OUTSIDE_WORLD = {"httpx", "requests", "urllib", "pathlib", "os"}
+
+# What each package may not import. Add new packages here as they arrive.
+FORBIDDEN = {
+    "data": INTERFACE | {"hoopothesis.analysis"},
+    "analysis": INTERFACE | OUTSIDE_WORLD | {"hoopothesis.data"},
+}
+
+
+def imports(path: Path) -> set[str]:
+    found = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            found |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            found |= {node.module} | {f"{node.module}.{alias.name}" for alias in node.names}
+    return found
+
+
+def test_every_package_has_rules():
+    packages = {path.name for path in SOURCE.iterdir() if (path / "__init__.py").exists()}
+    assert packages == set(FORBIDDEN)
+
+
+@pytest.mark.parametrize("package", FORBIDDEN)
+def test_layers_stay_separate(package):
+    for path in (SOURCE / package).rglob("*.py"):
+        for name in imports(path):
+            blocked = [f for f in FORBIDDEN[package] if name == f or name.startswith(f + ".")]
+            assert not blocked, f"{path.relative_to(SOURCE)} imports {name}"

@@ -1,0 +1,25 @@
+source_id,first_season,last_season,franchise_id,name,abbreviation,conference
+1,2003,2006,sting,Charlotte Sting,CHA,East
+2,2003,2003,rockers,Cleveland Rockers,CLE,East
+3,2003,2009,wings,Detroit Shock,DET,East
+3,2010,2015,wings,Tulsa Shock,TUL,West
+3,2016,,wings,Dallas Wings,DAL,West
+4,2003,2008,original_comets,Houston Comets,HOU,West
+4,2027,,sun,Houston Comets,HOU,East
+5,2003,,fever,Indiana Fever,IND,East
+6,2003,,sparks,Los Angeles Sparks,LA,West
+8,2003,,lynx,Minnesota Lynx,MIN,West
+9,2003,,liberty,New York Liberty,NY,East
+11,2003,,mercury,Phoenix Mercury,PHX,West
+13,2003,2009,monarchs,Sacramento Monarchs,SAC,West
+14,2003,,storm,Seattle Storm,SEA,West
+16,2003,,mystics,Washington Mystics,WSH,East
+17,2003,2013,aces,San Antonio Silver Stars,SAS,West
+17,2014,2017,aces,San Antonio Stars,SAS,West
+17,2018,,aces,Las Vegas Aces,LV,West
+18,2003,2026,sun,Connecticut Sun,CON,East
+19,2006,,sky,Chicago Sky,CHI,East
+20,2008,,dream,Atlanta Dream,ATL,East
+129689,2025,,valkyries,Golden State Valkyries,GS,West
+131935,2026,,tempo,Toronto Tempo,TOR,East
+132052,2026,,fire,Portland Fire,POR,West

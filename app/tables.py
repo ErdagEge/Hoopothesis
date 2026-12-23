@@ -1,0 +1,30 @@
+"""Cached access to the clean tables."""
+
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+from hoopothesis.config import data_dir
+from hoopothesis.data import store
+
+
+@st.cache_data
+def _load(root: Path, modified: tuple[float, ...]) -> dict[str, pd.DataFrame]:
+    return {name: store.load(name, root) for name in store.TABLES}
+
+
+def load_tables() -> dict[str, pd.DataFrame]:
+    """All clean tables, reloaded only when the files change."""
+    root = data_dir()
+    paths = [root / "clean" / f"{name}.parquet" for name in store.TABLES]
+    return _load(root, tuple(path.stat().st_mtime for path in paths))
+
+
+PHASES = {"Regular season": "regular", "Playoffs": "playoffs"}
+
+
+def season_names(season: int) -> pd.DataFrame:
+    """Team names and abbreviations for one season, indexed by franchise."""
+    teams = load_tables()["teams"]
+    return teams[teams["season"] == season].set_index("franchise_id")

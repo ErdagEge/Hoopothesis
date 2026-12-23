@@ -1,0 +1,9 @@
+# Downloaded and generated data: rebuild with `uv run hoopothesis refresh`
+/data/
+
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.claude/
+.DS_Store
