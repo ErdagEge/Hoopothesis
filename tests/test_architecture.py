@@ -11,8 +11,9 @@ OUTSIDE_WORLD = {"httpx", "requests", "urllib", "pathlib", "os"}
 
 # What each package may not import. Add new packages here as they arrive.
 FORBIDDEN = {
-    "data": INTERFACE | {"hoopothesis.analysis"},
+    "data": INTERFACE | {"hoopothesis.analysis", "hoopothesis.league"},
     "analysis": INTERFACE | OUTSIDE_WORLD | {"hoopothesis.data"},
+    "league": INTERFACE | OUTSIDE_WORLD | {"hoopothesis.data", "hoopothesis.analysis"},
 }
 
 

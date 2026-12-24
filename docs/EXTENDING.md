@@ -4,7 +4,7 @@ The project is split into layers so new data, statistics and models can be added
 touching the rest. Each layer only knows about the ones before it.
 
 ```
-sources -> data -> analysis, models -> sim -> app
+sources -> data -> analysis, league, models -> sim -> app
 ```
 
 `tests/test_architecture.py` enforces this. A new package under `src/hoopothesis/` fails the
@@ -56,9 +56,22 @@ below average, so any of them can feed the simulator and be compared in the same
 `games` already has what the first models need: results, home and neutral sites, rest days, and
 the 2027 schedule in the same format.
 
+## Change a league rule
+
+- **Playoff format:** add a `PlayoffFormat` in `src/hoopothesis/league/playoffs.py` and return it
+  from `playoff_format()` for the seasons that use it.
+- **Tiebreakers:** the steps are listed in order in `src/hoopothesis/league/standings.py`, in
+  `STEPS` and `_VALUES`. Change both together, and add a hand-written case to
+  `tests/test_standings.py` that fails without the new rule.
+
+`hoopothesis.league.replay` rebuilds each real postseason from the standings and stops with an
+error if the rules call for a series that was never played.
+
 ## Start a new season
 
 1. Add the season to `src/hoopothesis/data/reference/seasons.csv`.
 2. Update `reference/teams.csv` for new, renamed or relocated teams. A relocated team keeps its
    `franchise_id`. An expansion team gets a new one.
 3. Move the season constants in `config.py` forward.
+4. Check the [WNBA standings page](https://www.wnba.com/standings) for changes to the tiebreakers
+   or playoff format.

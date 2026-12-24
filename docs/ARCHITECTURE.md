@@ -1,6 +1,6 @@
 # Hoopothesis: Architecture and Build Plan
 
-Status: phase 1 (data and league explorer) is built. Phases 2 to 6 are planned.
+Status: phases 1 (data and league explorer) and 2 (league rules) are built. Phases 3 to 6 are planned.
 
 ## 1. Scope
 
@@ -20,7 +20,7 @@ Status: phase 1 (data and league explorer) is built. Phases 2 to 6 are planned.
 src/hoopothesis/
   data/       download, clean, validate, store as Parquet          built
   analysis/   descriptive statistics                               built
-  league/     season rules, standings, tiebreakers, bracket        phase 2
+  league/     season rules, standings, tiebreakers, bracket        built
   models/     team-strength models behind one shared interface     phase 3
   evaluate/   backtests, metrics, calibration                      phase 3
   sim/        season and playoff Monte Carlo, scenarios            phase 4
@@ -32,7 +32,7 @@ tests/
 Dependencies run one way:
 
 - `app` may import everything; nothing imports `app`.
-- `analysis`, `models` and `sim` never touch the network or the file system. They receive tables and return results.
+- `analysis`, `league`, `models` and `sim` never touch the network or the file system. They receive tables and return results.
 - `sim` knows the model interface, never a specific model.
 
 `tests/test_architecture.py` enforces this, so swapping Streamlit for FastAPI later only replaces `app/`.
@@ -151,19 +151,25 @@ For each simulated season:
 
 **Output:** playoff, seed, Finals and title probabilities; win distributions; and the Monte Carlo error on each.
 
-**Speed:** a throwaway prototype ran 10,000 seasons of the real 2027 schedule, with tiebreakers and playoffs, in about 0.55 seconds on this Mac. No compiled code is needed.
+**Speed:** a throwaway prototype ran 10,000 seasons of the real 2027 schedule, with tiebreakers and playoffs, in about 0.55 seconds on this Mac. No compiled code is needed. In the finished `league/` code, standings, tiebreakers and the bracket take about 0.04 seconds of that.
 
 ### Tiebreakers
 
 1. Head-to-head winning percentage
-2. Winning percentage against teams at .500 or better
+2. Winning percentage against teams at .500 or better at the end of the season
 3. Head-to-head point differential
 4. Overall point differential
-5. Random draw
 
-For ties of three or more teams, the process restarts once any team separates.
+**Source:** the "Tiebreak Procedure" section of the [WNBA standings page](https://www.wnba.com/standings), read on 2026-12-24. For ties of three or more teams, it says that teams are eliminated at each step, and that the process starts again from step 1 as soon as any team is eliminated.
 
-**Evidence:** applied to actual results, this order reproduced the playoff seeding in all 11 seasons from 2016 to 2026. Swapping steps 2 and 3 fails in 2025 (Seattle and Golden State). History never tested the order of steps 3 and 4 or the restart rule. Those rest on secondary sources, because the WNBA's page didn't load.
+**Evidence:** applied to actual results, these rules reproduce every playoff series in all 11 seasons from 2016 to 2026. Swapping steps 2 and 3 fails in 2025 (Seattle and Golden State). No season in that period needed steps 3 or 4, or a restart after step 1 failed, so hand-written tests cover those.
+
+Two points the page leaves open:
+
+| Question | What we do | How much it matters |
+|---|---|---|
+| Where do eliminated teams go? | They compete for the next place, starting from step 1 among themselves | The other reading ranks all the tied teams at once by the step that separated them. Both give the same playoff seeds in every season since 2016. In 3,000 simulated 2027 seasons, seeds 1 to 8 differed in 2.8% and the qualifying teams in 0.8% |
+| What if all four steps are level? | Random draw | Very rare |
 
 ### Playoff formats
 
@@ -175,7 +181,7 @@ Stored as per-season configuration.
 | 2022-2024 | Best-of-3 (2-1), best-of-5, best-of-5 |
 | 2025-2027 | Best-of-3 (1-1-1), best-of-5 (2-2-1), best-of-7 (2-2-1-1-1) |
 
-The 2027 series lengths are official. Its home-game pattern is assumed unchanged.
+The 2027 series lengths are official. Its home-game pattern is assumed unchanged. Seasons before 2016 seeded teams by conference and aren't supported, so `playoff_format` refuses them.
 
 ### What-if scenarios
 
@@ -215,6 +221,7 @@ An untuned Elo has already been scored on 2010-2026 combined, so 2025-26 is not 
 | Page | Purpose |
 |---|---|
 | League Explorer | Margins, pace, efficiency, home advantage and rest trends |
+| Standings and playoffs | Final standings, how each tie was broken, and playoff results |
 | Matchup | Win probability for any two teams, with a point-by-point breakdown |
 | Season Simulator | Playoff, seed and title odds, with scenario controls beside the baseline |
 | Model Lab | Backtests, calibration and model comparison |
@@ -227,7 +234,7 @@ Each phase ends with something usable and a clear finish line.
 | Phase | Build | Done when |
 |---|---|---|
 | **1. Data** (done) | Project setup, download, cleaning, clean tables, League Explorer | Every problem in section 3 has a passing test; game counts match each season's schedule |
-| **2. League rules** | Standings, tiebreakers, bracket formats | Playoff seeding for 2016-2026 is reproduced; hand-written cases cover the untested rules |
+| **2. League rules** (done) | Standings, tiebreakers, bracket formats | Playoff seeding for 2016-2026 is reproduced; hand-written cases cover the untested rules |
 | **3. Models and evaluation** | Backtester first, then Elo, efficiency, Pythagorean, Bradley-Terry; Matchup and Model Lab pages | The leakage test passes; every model is scored against the baseline |
 | **4. Simulator** | Season and playoff simulation, scenarios, Simulator page | The 2026 replay completes with checked season-level calibration; 10,000 seasons run in under 2 seconds |
 | **5. 2027 forecast** | Daily refresh command, dated forecast archive, Methods page | A preseason 2027 forecast is saved before May 7 |
@@ -242,4 +249,4 @@ The backtester comes before the models so that no model is judged by eye.
 | Offseason roster changes make preseason ratings stale | Wide preseason uncertainty and manual team adjustments; player-based strength is the leading extension |
 | Season odds are overconfident | Check win-total coverage and widen the strength uncertainty if needed |
 | Free sources change or disappear | Dated local snapshots; the app never reads from the network |
-| Tiebreaker details are wrong | Rules are isolated in `league/`; confirm against an official WNBA document |
+| Tiebreaker details are wrong or change | Rules are isolated in `league/` and follow the WNBA standings page; check that page again before each season |

@@ -54,3 +54,11 @@ def test_every_franchise_has_a_history(tables):
     assert len(page.selectbox[0].options) == tables["teams"]["franchise_id"].nunique()
     for option in page.selectbox[0].options:
         assert not page.selectbox[0].set_value(option).run().exception
+
+
+@pytest.mark.realdata
+def test_standings_for_every_season(tables):
+    page = open_page("standings.py")
+    for season in page.selectbox[0].options:
+        page = page.selectbox[0].set_value(int(season)).run()
+        assert not page.exception

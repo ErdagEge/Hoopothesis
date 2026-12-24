@@ -4,8 +4,8 @@ WNBA data analysis, win probability models and playoff simulation, with the math
 
 ![Team ratings page](docs/team-ratings.jpg)
 
-**Status:** the data pipeline and league explorer are working. Win probability models, the
-season simulator and a 2027 forecast come next. See the
+**Status:** the data pipeline, league explorer and league rules are working. Win probability
+models, the season simulator and a 2027 forecast come next. See the
 [build plan](docs/ARCHITECTURE.md#8-build-plan).
 
 ## Get started
@@ -28,10 +28,14 @@ then runs entirely from those local files.
 | Page | Question it answers |
 |---|---|
 | Team ratings | How good was each team, after accounting for how fast it played? |
+| Standings and playoffs | Who qualified, how were ties broken, and what happened next? |
 | Franchise history | How has each franchise performed over time, wherever it has played? |
 | League trends | How have home-court advantage, pace, efficiency and rest effects changed? |
 
 Every chart has a "Data and method" section with its numbers, formula and limits.
+
+The standings follow the WNBA's published tiebreak procedure. Together with each season's
+playoff format, they reproduce every playoff series from 2016 to 2026.
 
 ## Data
 
@@ -70,6 +74,7 @@ uv run ruff check .
 |---|---|
 | `src/hoopothesis/data` | Download, clean, validate and store |
 | `src/hoopothesis/analysis` | Statistics on the clean tables |
+| `src/hoopothesis/league` | Standings, tiebreakers and playoff formats |
 | `app` | Streamlit pages and charts |
 | `docs` | [Architecture and build plan](docs/ARCHITECTURE.md), [how to extend it](docs/EXTENDING.md) |
 
