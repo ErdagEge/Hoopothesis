@@ -4,8 +4,8 @@ WNBA data analysis, win probability models and playoff simulation, with the math
 
 ![Team ratings page](docs/team-ratings.jpg)
 
-**Status:** the data pipeline, league explorer and league rules are working. Win probability
-models, the season simulator and a 2027 forecast come next. See the
+**Status:** the data pipeline, league explorer, league rules and win probability models are
+working. The season simulator and a 2027 forecast come next. See the
 [build plan](docs/ARCHITECTURE.md#8-build-plan).
 
 ## Get started
@@ -28,14 +28,35 @@ then runs entirely from those local files.
 | Page | Question it answers |
 |---|---|
 | Team ratings | How good was each team, after accounting for how fast it played? |
+| Matchup | Who would win, by how much, and why? |
 | Standings and playoffs | Who qualified, how were ties broken, and what happened next? |
 | Franchise history | How has each franchise performed over time, wherever it has played? |
 | League trends | How have home-court advantage, pace, efficiency and rest effects changed? |
+| Model lab | Which model predicts best, and can its probabilities be trusted? |
 
 Every chart has a "Data and method" section with its numbers, formula and limits.
 
 The standings follow the WNBA's published tiebreak procedure. Together with each season's
 playoff format, they reproduce every playoff series from 2016 to 2026.
+
+## Models
+
+Four models rate every team in points compared with an average team: Elo, Efficiency,
+Pythagorean and Bradley-Terry. They predict each day's games before seeing the results, and are
+compared with a baseline that only knows about home court.
+
+Parameters were fitted on 2010-2021. On 2025-2026, which was kept for a final check, every
+model's error (Brier score) was 14% to 15% lower than the baseline's. The four are close to each
+other, and the [full results](docs/ARCHITECTURE.md#phase-3-results) say where the differences are
+too small to trust.
+
+```bash
+uv run hoopothesis evaluate --seasons 2025 2026
+```
+
+```bash
+uv run hoopothesis tune
+```
 
 ## Data
 
@@ -75,6 +96,8 @@ uv run ruff check .
 | `src/hoopothesis/data` | Download, clean, validate and store |
 | `src/hoopothesis/analysis` | Statistics on the clean tables |
 | `src/hoopothesis/league` | Standings, tiebreakers and playoff formats |
+| `src/hoopothesis/models` | Team-strength models behind one interface |
+| `src/hoopothesis/evaluate` | Backtests, scores and tuning |
 | `app` | Streamlit pages and charts |
 | `docs` | [Architecture and build plan](docs/ARCHITECTURE.md), [how to extend it](docs/EXTENDING.md) |
 

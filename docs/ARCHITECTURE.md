@@ -1,6 +1,6 @@
 # Hoopothesis: Architecture and Build Plan
 
-Status: phases 1 (data and league explorer) and 2 (league rules) are built. Phases 3 to 6 are planned.
+Status: phases 1 (data and league explorer), 2 (league rules) and 3 (models and evaluation) are built. Phases 4 to 6 are planned.
 
 ## 1. Scope
 
@@ -21,8 +21,8 @@ src/hoopothesis/
   data/       download, clean, validate, store as Parquet          built
   analysis/   descriptive statistics                               built
   league/     season rules, standings, tiebreakers, bracket        built
-  models/     team-strength models behind one shared interface     phase 3
-  evaluate/   backtests, metrics, calibration                      phase 3
+  models/     team-strength models behind one shared interface     built
+  evaluate/   backtests, metrics, calibration, tuning              built
   sim/        season and playoff Monte Carlo, scenarios            phase 4
 app/          Streamlit pages: display and controls only           built
 data/         raw/ (dated snapshots), clean/ (Parquet), not in git
@@ -32,12 +32,12 @@ tests/
 Dependencies run one way:
 
 - `app` may import everything; nothing imports `app`.
-- `analysis`, `league`, `models` and `sim` never touch the network or the file system. They receive tables and return results.
-- `sim` knows the model interface, never a specific model.
+- `analysis`, `league`, `models`, `evaluate` and `sim` never touch the network or the file system. They receive tables and return results.
+- `evaluate` and `sim` know the model interface, never a specific model.
 
 `tests/test_architecture.py` enforces this, so swapping Streamlit for FastAPI later only replaces `app/`.
 
-**Tools:** uv, pandas, NumPy, Parquet, Plotly, Streamlit, pytest. The clean tables are small enough (about 11,500 rows at most) that pandas alone is fast; DuckDB can query the same files if play-by-play data is added later.
+**Tools:** uv, pandas, NumPy, SciPy, Parquet, Plotly, Streamlit, pytest. The clean tables are small enough (about 11,500 rows at most) that pandas alone is fast; DuckDB can query the same files if play-by-play data is added later.
 
 ## 3. Data
 
@@ -102,28 +102,31 @@ Each one gets an explicit cleaning rule and a test.
 
 Every model expresses strength as **points relative to an average team**. That gives the simulator margins, which the tiebreakers need, and makes models directly comparable.
 
+A model walks through history one day at a time:
+
 ```
-fit(games_before_date)      -> fitted state
-strengths(state)            -> mean and uncertainty per team, in points
-predict(state, matchup)     -> expected margin, spread, win probability, breakdown
-sample(state, n)            -> n plausible sets of team strengths
+start_season(teams, debuts)  carry strengths over the winter and place new teams
+ratings()                    strengths, their covariance, home advantage and game noise
+update(slate, results)       learn from one day's results
 ```
+
+The backtester asks for `ratings()`, predicts the day's games, and only then calls `update()`. A model never holds a result it shouldn't know. `Ratings` turns strengths into margins and probabilities, breaks a single matchup into its parts, and samples plausible sets of strengths for the simulator.
 
 For any matchup:
 
 ```
-expected margin = strength(home) - strength(away) + home advantage + rest effect
+expected margin = strength(home) - strength(away) + home advantage
 P(home win)     = normal CDF(expected margin / sigma)
 ```
 
-Sigma combines game-to-game noise (SD about 11-13 points in 2021-26) with uncertainty about the teams. The terms in the first line are also the explanation shown to the user.
+Sigma combines game-to-game noise (SD 11.7 points) with uncertainty about the teams. The terms in the first line are also the explanation shown to the user.
 
 ### Foundational models
 
 | Model | Input | Conversion to points |
 |---|---|---|
-| Margin-adjusted Elo | Results in sequence | Fitted points-per-Elo scale |
-| Efficiency differential | Opponent-adjusted net rating | Multiply by expected pace / 100 |
+| Margin-adjusted Elo | Results in sequence | Scale that makes Elo's own probability match the shared formula |
+| Efficiency | Margins adjusted to the league's average pace, in one regression over all opponents | Already in points |
 | Pythagorean | Points for and against | Expected win rate through the inverse normal CDF |
 | Bradley-Terry | Wins and losses | Log-odds rescaled to points |
 
@@ -131,10 +134,10 @@ Pythagorean and Bradley-Terry don't naturally produce margins, so their conversi
 
 ### Shared assumptions
 
-- **Home advantage** is estimated separately and weighted toward recent seasons. It fell from about 3-4 points in most 2000s seasons to 1.5 +/- 0.4 across 2021-26.
-- **Preseason strength** is last season's rating pulled toward average. The amount is fitted.
-- **Expansion teams** start below average with wide uncertainty. The five debut teams since 2006 averaged -10.6 (Chicago), -10.1 (Atlanta), +1.4 (Golden State), -8.7 (Toronto) and -4.8 (Portland) points per game. That is too few to fit precisely, so this is a stated assumption.
-- **Rest** is included only if it improves held-out predictions.
+- **Home advantage** is the average regular-season home margin, with a three-season half-life. Predictions barely change for half-lives from 1 to 15 seasons. It fell from about 3-4 points in most 2000s seasons to 1.5 +/- 0.4 across 2021-26.
+- **Preseason strength** is last season's rating pulled toward average. The fitted models keep about half.
+- **Expansion teams** start at the average strength of earlier expansion teams, with a spread of 5 points. Only debuts before the season being predicted count, plus one assumed team at -5. The five debut teams since 2006 averaged -10.6 (Chicago), -10.1 (Atlanta), +1.4 (Golden State), -8.7 (Toronto) and -4.8 (Portland) points per game.
+- **Rest** is left out. Playing on back-to-back days costs about 2.1 points in 2010-2021 (standard error 0.9), but it affects only 36 games in 2022-2024 and the gain there could be noise.
 
 ### Later models
 
@@ -208,11 +211,31 @@ Baseline and scenario use the same random numbers, so differences come from the 
 | 2025-2026 | Final check, run once per finished model |
 | 2027 | Genuinely unseen: forecasts are saved before games are played |
 
-An untuned Elo has already been scored on 2010-2026 combined, so 2025-26 is not perfectly untouched. 2027 is the cleanest test.
+An untuned Elo was scored on 2010-2026 combined during planning, so 2025-26 was not perfectly untouched. 2027 is the cleanest test.
 
-**Game-level metrics:** Brier score, log loss, margin error and calibration curves with uncertainty bands. The untuned Elo scored a Brier of 0.214, against 0.247 for a baseline that only knows the home-win rate.
+**Game-level metrics:** Brier score, log loss, margin error and calibration curves with uncertainty bands.
+
+**Tuning:** parameters minimize the average surprise at the actual margins (Gaussian log score). Margins say more than wins and losses, so they pin the parameters down with fewer games. Run it with `hoopothesis tune`.
 
 **Model comparisons:** paired bootstrap, resampling by date. A model replaces a simpler one only when the improvement is distinguishable from noise.
+
+### Phase 3 results
+
+Brier score, where lower is better:
+
+| Model | 2010-2021 (tuning) | 2022-2024 (choosing) | 2025-2026 (final check) |
+|---|---|---|---|
+| Efficiency | 0.2123 | 0.2081 | 0.2110 |
+| Pythagorean | 0.2133 | 0.2094 | 0.2116 |
+| Elo | 0.2143 | 0.2108 | 0.2101 |
+| Bradley-Terry | 0.2163 | 0.2113 | 0.2123 |
+| Home court only | 0.2431 | 0.2492 | 0.2466 |
+
+- **Every model clearly beats the baseline** in every period.
+- **Efficiency is the default.** It led on 2010-2021 and 2022-2024. Its error was 1.0% lower than Elo's on 2010-2021 (95% interval 0.2% to 1.7%) and 1.3% lower on 2022-2024 (-0.2% to 2.7%). It also estimates its own uncertainty, which the simulator needs.
+- **The final check didn't confirm that lead.** Elo was 0.4% better on 2025-2026, well within noise. Treat the two as equally good. The default stays, because changing it now would turn the final check into another round of choosing.
+- **Pace adjustment is worth little.** Efficiency with plain margins had a 0.08% higher Brier score on 2010-2021.
+- **Win probabilities are well calibrated** on 2025-2026, but actual margins were about 9% more spread out than predicted. Refit the noise on all seasons before forecasting 2027.
 
 **Season-level metrics:** playoff-qualification Brier score and coverage of win-total ranges, measured in preseason and at 25%, 50% and 75% of the season. Title odds are reported but can't be validated properly with one champion a year.
 
@@ -235,7 +258,7 @@ Each phase ends with something usable and a clear finish line.
 |---|---|---|
 | **1. Data** (done) | Project setup, download, cleaning, clean tables, League Explorer | Every problem in section 3 has a passing test; game counts match each season's schedule |
 | **2. League rules** (done) | Standings, tiebreakers, bracket formats | Playoff seeding for 2016-2026 is reproduced; hand-written cases cover the untested rules |
-| **3. Models and evaluation** | Backtester first, then Elo, efficiency, Pythagorean, Bradley-Terry; Matchup and Model Lab pages | The leakage test passes; every model is scored against the baseline |
+| **3. Models and evaluation** (done) | Backtester first, then Elo, efficiency, Pythagorean, Bradley-Terry; Matchup and Model Lab pages | The leakage test passes; every model is scored against the baseline |
 | **4. Simulator** | Season and playoff simulation, scenarios, Simulator page | The 2026 replay completes with checked season-level calibration; 10,000 seasons run in under 2 seconds |
 | **5. 2027 forecast** | Daily refresh command, dated forecast archive, Methods page | A preseason 2027 forecast is saved before May 7 |
 | **6. Extensions** | One at a time: GLM, Kalman filter, Bayesian model, player-based strength, in-game model | It beats the current best model under section 6 |
