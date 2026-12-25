@@ -46,6 +46,41 @@ RAW_BOX_COLUMNS = [
     "total_turnovers",
 ]
 
+RAW_PLAYER_COLUMNS = [
+    "game_id",
+    "team_id",
+    "athlete_id",
+    "athlete_display_name",
+    "minutes",
+    "points",
+    "field_goals_attempted",
+    "three_point_field_goals_made",
+    "free_throws_attempted",
+    "offensive_rebounds",
+    "defensive_rebounds",
+    "assists",
+    "steals",
+    "blocks",
+    "turnovers",
+    "fouls",
+]
+
+# What each action is worth in points. These are Box Plus/Minus 2.0's weights, halfway between
+# its values for guards and centers: https://www.basketball-reference.com/about/bpm2.html
+PRODUCTION_WEIGHTS = {
+    "points": 0.86,
+    "three_point_field_goals_made": 0.389,
+    "field_goals_attempted": -0.67,
+    "free_throws_attempted": -0.2945,
+    "offensive_rebounds": 0.397,
+    "defensive_rebounds": 0.1485,
+    "assists": 0.807,
+    "steals": 1.1885,
+    "blocks": 1.015,
+    "turnovers": -0.964,
+    "fouls": -0.367,
+}
+
 _PRESEASON, _REGULAR, _PLAYOFFS = 1, 2, 3
 _POSTPONED, _CANCELED = "STATUS_POSTPONED", "STATUS_CANCELED"
 _REGULATION_MINUTES = 40
@@ -294,6 +329,53 @@ def build_team_games(games: pd.DataFrame, raw_box: pd.DataFrame) -> pd.DataFrame
     table["off_rating"] = 100 * table["points"] / table["possessions"]
     table["def_rating"] = 100 * table["opp_points"] / table["possessions"]
     return table
+
+
+def build_player_games(games: pd.DataFrame, raw_box: pd.DataFrame) -> pd.DataFrame:
+    """One row per player listed in the box score of a completed game, whether they played or not.
+
+    `production` is what they did, in points. It ignores defense that box scores miss, so it only
+    makes sense next to teammates' numbers. Models add what the whole team achieved.
+    """
+    box = raw_box.assign(game_id=raw_box["game_id"].astype(str))
+    # A player can be listed twice in one game. The row with more minutes is the real one.
+    numbers = ["minutes", *PRODUCTION_WEIGHTS]
+    box[numbers] = box[numbers].apply(pd.to_numeric).fillna(0.0)
+    box = box.sort_values("minutes", ascending=False, kind="stable")
+    box = box.drop_duplicates(["game_id", "team_id", "athlete_id"])
+    final = games.loc[games["status"] == "final", ["game_id", "season", "date", "home", "away"]]
+    box = box.merge(final, on="game_id")
+    table = pd.DataFrame(
+        {
+            "game_id": box["game_id"],
+            "season": box["season"],
+            "date": box["date"],
+            "franchise_id": franchise_ids(box["team_id"], box["season"]),
+            "player_id": box["athlete_id"].astype(int),
+            "name": box["athlete_display_name"],
+            "minutes": box["minutes"],
+            "production": sum(box[stat] * weight for stat, weight in PRODUCTION_WEIGHTS.items()),
+        }
+    )
+    plays = table["franchise_id"].eq(box["home"]) | table["franchise_id"].eq(box["away"])
+    # Never sort by minutes: a model may read the order of a list before the game is played.
+    keys = ["date", "game_id", "franchise_id", "player_id"]
+    return table[plays].sort_values(keys, ignore_index=True)
+
+
+def parse_espn_roster(payload: dict[str, Any], season: int) -> pd.DataFrame:
+    """Read an ESPN roster response: one row per player."""
+    players = payload["athletes"]
+    table = pd.DataFrame(
+        {
+            "season": season,
+            "source_id": int(payload["team"]["id"]),
+            "player_id": [int(player["id"]) for player in players],
+            "name": [player["displayName"] for player in players],
+        }
+    )
+    table.insert(1, "franchise_id", franchise_ids(table["source_id"], table["season"]))
+    return table.drop(columns="source_id")
 
 
 def build_teams() -> pd.DataFrame:

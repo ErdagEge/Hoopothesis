@@ -169,3 +169,8 @@ with st.expander("Data and method"):
         "teams in one season aren't independent, so small gaps mean little. Title odds can't be "
         "checked this way, because there is only one champion a year."
     )
+    st.markdown(
+        "The Players model's preseason row uses the players listed for each team's first game. "
+        "That is what a forecast on opening day knows. With last season's final rosters instead, "
+        "which is all a forecast in the winter has, it was no better than the Efficiency model."
+    )

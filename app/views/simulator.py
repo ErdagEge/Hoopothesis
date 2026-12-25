@@ -189,8 +189,9 @@ with st.expander("Data and method"):
         "it differs only because of your changes."
     )
     st.markdown(
-        "Strengths come from past results only. Injuries, trades and free agency aren't included, "
-        "but you can estimate their effect under 'What if?'."
+        "The Players model uses each team's latest list of players, but it can't know about later "
+        "trades, injuries or players coming back. The other models know past results and nothing "
+        "else. You can estimate the effect of news under 'What if?'."
     )
 
 ranges_side, places_side = st.columns(2, gap="large")

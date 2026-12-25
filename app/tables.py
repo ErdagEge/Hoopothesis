@@ -26,6 +26,18 @@ def load_tables() -> dict[str, pd.DataFrame]:
     return _load(*tables_version())
 
 
+@st.cache_data
+def _player_names(root: Path, modified: tuple[float, ...]) -> pd.Series:
+    tables = _load(root, modified)
+    seen = pd.concat([tables["player_games"][["player_id", "name"]], tables["rosters"]])
+    return seen.drop_duplicates("player_id", keep="last").set_index("player_id")["name"]
+
+
+def player_names() -> pd.Series:
+    """Every player's latest name, indexed by player ID."""
+    return _player_names(*tables_version())
+
+
 PHASES = {"Regular season": "regular", "Playoffs": "playoffs"}
 
 

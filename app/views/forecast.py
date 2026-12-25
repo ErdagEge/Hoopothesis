@@ -34,8 +34,9 @@ about, tables = saved[day]
 
 st.subheader("Chances")
 st.caption(
-    f"With {about['games_played']} of {about['games_scheduled']} regular-season games played. "
-    "The Season simulator page shows today's chances and lets you change things."
+    f"Made with the {about['model']} model, with {about['games_played']} of "
+    f"{about['games_scheduled']} regular-season games played. The Season simulator page shows "
+    "today's chances and lets you change things."
 )
 percent = {
     name: st.column_config.ProgressColumn(

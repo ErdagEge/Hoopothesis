@@ -5,6 +5,9 @@ import pandas as pd
 from hoopothesis.config import UPCOMING_SEASON
 from hoopothesis.data.teams import seasons, team_seasons
 
+FULL_PLAYER_BOXES_FROM = 2009
+ENOUGH_MINUTES = 150  # per team and game. A full game has 200, and early box scores add up to 190
+
 
 class DataError(ValueError):
     """The cleaned data contradicts something known to be true."""
@@ -44,5 +47,28 @@ def check_games(games: pd.DataFrame, canceled: int = 0) -> None:
     if seen != in_range:
         problems.append(f"teams don't match the reference list: {sorted(seen ^ in_range)}")
 
+    if problems:
+        raise DataError("; ".join(problems))
+
+
+def check_players(games: pd.DataFrame, player_games: pd.DataFrame, rosters: pd.DataFrame) -> None:
+    """Stop if box scores are missing, or if a team has no players.
+
+    Box scores can arrive a day late, so the season under way isn't checked for them.
+    """
+    problems = []
+    minutes = player_games.groupby(["game_id", "franchise_id"])["minutes"].sum()
+    complete = (minutes > ENOUGH_MINUTES).groupby("game_id").sum() == 2
+    checked = games["season"].between(FULL_PLAYER_BOXES_FROM, UPCOMING_SEASON - 1)
+    final = games[games["status"].eq("final") & checked]
+    share = final["game_id"].map(complete).eq(True).groupby(final["season"]).mean()
+    for season, known in share[share < 0.98].items():
+        problems.append(f"only {known:.0%} of {season} games have both teams' player minutes")
+
+    teams = team_seasons()
+    empty = set(teams.loc[teams["season"] == UPCOMING_SEASON, "franchise_id"])
+    empty -= set(rosters["franchise_id"])
+    if empty:
+        problems.append(f"no players on the rosters of {sorted(empty)}")
     if problems:
         raise DataError("; ".join(problems))

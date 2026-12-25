@@ -28,6 +28,8 @@ def make_forecast(
     games: pd.DataFrame,
     team_games: pd.DataFrame,
     teams: pd.DataFrame,
+    player_games: pd.DataFrame,
+    rosters: pd.DataFrame,
     season: int,
     *,
     as_of: pd.Timestamp | None = None,
@@ -37,7 +39,7 @@ def make_forecast(
 
     Numbers are rounded to what is worth saving.
     """
-    log = prepare(games, team_games, teams)
+    log = prepare(games, team_games, teams, player_games, rosters)
     model = model_for(season, PREFERRED.name)
     ratings = walk_forward(model, log).ratings_on(season, as_of)
     this_season = games[games["season"] == season]

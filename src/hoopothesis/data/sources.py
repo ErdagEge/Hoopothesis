@@ -7,6 +7,7 @@ detection then work without further code. See docs/EXTENDING.md.
 from dataclasses import dataclass
 
 from hoopothesis.config import FIRST_SEASON, LAST_COMPLETED_SEASON, UPCOMING_SEASON
+from hoopothesis.data.teams import source_ids
 
 _WEHOOP = "https://raw.githubusercontent.com/sportsdataverse/wehoop-wnba-data/main/wnba"
 _ESPN = "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba"
@@ -53,6 +54,15 @@ TEAM_BOXES = Dataset(
     optional_keys=frozenset({str(UPCOMING_SEASON)}),  # published once the season starts
 )
 
+PLAYER_BOXES = Dataset(
+    name="player_boxes",
+    url=f"{_WEHOOP}/player_box/parquet/player_box_{{key}}.parquet",
+    keys=(*_PAST_SEASONS, str(UPCOMING_SEASON)),
+    suffix="parquet",
+    live_keys=frozenset({str(LAST_COMPLETED_SEASON), str(UPCOMING_SEASON)}),
+    optional_keys=frozenset({str(UPCOMING_SEASON)}),
+)
+
 # wehoop has no schedule for the upcoming season yet. ESPN rejects date ranges for this
 # endpoint but accepts whole months.
 UPCOMING_SCHEDULE = Dataset(
@@ -65,4 +75,15 @@ UPCOMING_SCHEDULE = Dataset(
     ignored_fields=frozenset({"tickets"}),
 )
 
-DATASETS = (SCHEDULES, TEAM_BOXES, UPCOMING_SCHEDULE)
+# Who is on each team today. Keys are ESPN's team IDs.
+_UPCOMING_TEAMS = tuple(str(team) for team in source_ids(UPCOMING_SEASON))
+ROSTERS = Dataset(
+    name="rosters",
+    url=f"{_ESPN}/teams/{{key}}/roster",
+    keys=_UPCOMING_TEAMS,
+    suffix="json",
+    live_keys=frozenset(_UPCOMING_TEAMS),
+    ignored_fields=frozenset({"timestamp"}),
+)
+
+DATASETS = (SCHEDULES, TEAM_BOXES, PLAYER_BOXES, UPCOMING_SCHEDULE, ROSTERS)

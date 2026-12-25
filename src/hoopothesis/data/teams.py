@@ -48,6 +48,12 @@ def team_seasons() -> pd.DataFrame:
     return table[columns].sort_values(["season", "franchise_id"], ignore_index=True)
 
 
+def source_ids(season: int) -> list[int]:
+    """ESPN's IDs for the teams of one season."""
+    table = team_seasons()
+    return sorted(table.loc[table["season"] == season, "source_id"].astype(int))
+
+
 def franchise_ids(source_ids: pd.Series, season: pd.Series) -> pd.Series:
     """Map source team IDs to franchise IDs, failing loudly on anything unknown."""
     lookup = team_seasons().set_index(["source_id", "season"])["franchise_id"]

@@ -15,9 +15,9 @@ tests until you list what it may not import, so the decision is always made on p
 1. Add a `Dataset` to `src/hoopothesis/data/sources.py` and include it in `DATASETS`:
 
    ```python
-   PLAYER_BOXES = Dataset(
-       name="player_boxes",
-       url=f"{_WEHOOP}/player_box/parquet/player_box_{{key}}.parquet",
+   PLAY_BY_PLAY = Dataset(
+       name="play_by_play",
+       url=f"{_WEHOOP}/pbp/parquet/play_by_play_{{key}}.parquet",
        keys=_PAST_SEASONS,
        suffix="parquet",
        live_keys=frozenset({str(LAST_COMPLETED_SEASON)}),
@@ -32,8 +32,8 @@ tests until you list what it may not import, so the decision is always made on p
 3. Add the table to `store.TABLES` and `store.build()`.
 4. Add a check to `validate.py` for something you know must be true, such as a row count.
 
-SportsDataverse also publishes player box scores, play-by-play, lineups, shots and counted
-possessions in the same format.
+SportsDataverse also publishes play-by-play, lineups, shots and counted possessions in the same
+format.
 
 ## Add a statistic
 
@@ -61,9 +61,14 @@ file in `app/views/` automatically.
    advantage. Parameters are dataclass fields.
    If your model has a parameter for how fast it reacts to results, name it in `reacts_through`.
    The simulator's sensitivity control changes that one. By default it's `preseason_sd`.
+
+   A model that follows players gets each team's list in `self.rosters` when a season begins, and
+   who played in `results.lineups`. Players are numbers there, and `GameLog.players` holds their
+   IDs. Return them from `players_now()` and the Matchup page lists them. `models/players.py` is an
+   example.
 2. Add it to `MODELS` in `models/__init__.py`. The backtester, the simulator, the app pages, and
    the leakage and accuracy tests then include it. Add its formula to `FORMULAS` in
-   `app/views/methods.py`.
+   `app/views/methods.py`, and labels for any new parameters to `PARAMETERS`.
 3. Run `uv run hoopothesis tune` and copy the fitted values into the defaults. Then run
    `uv run hoopothesis tune --forecast` and copy those into `_PARAMETERS` in
    `src/hoopothesis/forecast/settings.py`. Only forecasts of the upcoming season use them.
@@ -97,7 +102,8 @@ error if the rules call for a series that was never played.
    `franchise_id`. An expansion team gets a new one.
 3. Move the season constants in `config.py` forward.
 4. Run `uv run hoopothesis tune --forecast`. Copy the values into `forecast/settings.py`, including
-   the allowance for change, and move `FITTED_THROUGH` forward. Leave the models' own defaults
-   alone, because past seasons are scored with them.
+   the allowance for change and the extra doubt about rosters (`roster_sd`), and move
+   `FITTED_THROUGH` forward. Leave the models' own defaults alone, because past seasons are scored
+   with them.
 5. Check the [WNBA standings page](https://www.wnba.com/standings) for changes to the tiebreakers
    or playoff format.

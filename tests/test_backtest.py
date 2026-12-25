@@ -23,7 +23,19 @@ def altered(tables: dict, date: pd.Timestamp) -> dict:
         games.loc[late, "home_win"] = False
     boxes["possessions"] = boxes["possessions"].astype(float)
     boxes.loc[boxes["game_id"].isin(games.loc[late, "game_id"]), "possessions"] = 50.0
-    return {**tables, "games": games, "team_games": boxes}
+    # Other minutes and numbers, and a shorter list. Only a team's first list of a season is
+    # allowed to be known early.
+    players = tables["player_games"].copy()
+    players["production"] = players["production"].astype(float)
+    late = players["date"].ge(date)
+    players.loc[late, "minutes"] = np.random.default_rng(0).permutation(
+        players.loc[late, "minutes"]
+    )
+    players.loc[late, "production"] = 30.0
+    opening = players.groupby(["season", "franchise_id"])["game_id"].transform("first")
+    place = players.groupby(["game_id", "franchise_id"]).cumcount()
+    players = players[~(late & players["game_id"].ne(opening) & place.isin([0, 3]))]
+    return {**tables, "games": games, "team_games": boxes, "player_games": players}
 
 
 def check_no_leakage(name: str, tables: dict, date: pd.Timestamp) -> None:
@@ -51,6 +63,24 @@ def test_changing_the_future_never_changes_the_past(name):
 @pytest.mark.parametrize("date", ["2008-07-06", "2024-05-14", "2026-09-10"])
 def test_no_leakage_in_real_seasons(tables, name, date):
     check_no_leakage(name, tables, pd.Timestamp(date))
+
+
+@pytest.mark.parametrize("name", MODELS)
+def test_the_order_of_a_player_list_gives_nothing_away(name):
+    tables = simulated_tables(league(2), rounds=10)
+    shuffled = tables["player_games"].sample(frac=1, random_state=0)
+    ordered, mixed = (
+        walk_forward(MODELS[name](), prepare(**{**tables, "player_games": p})).predictions
+        for p in (tables["player_games"], shuffled)
+    )
+    pd.testing.assert_frame_equal(ordered, mixed)
+
+
+@pytest.mark.realdata
+def test_real_player_lists_are_not_sorted_by_what_happened(tables):
+    keys = ["date", "game_id", "franchise_id", "player_id"]
+    listed = tables["player_games"][keys]
+    pd.testing.assert_frame_equal(listed, listed.sort_values(keys, ignore_index=True))
 
 
 def test_scheduled_games_are_predicted_but_teach_nothing():
