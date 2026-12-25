@@ -1,6 +1,6 @@
 # Hoopothesis: Architecture and Build Plan
 
-Status: phases 1 (data and league explorer), 2 (league rules), 3 (models and evaluation), 4 (simulator) and 5 (2027 forecast) are built. Phase 6 is a list of extensions, and the first one, player-based strength, is built. Phase 7 (online) is ready to deploy.
+Status: phases 1 (data and league explorer), 2 (league rules), 3 (models and evaluation), 4 (simulator) and 5 (2027 forecast) are built. Phase 6 is a list of extensions, and the first one, player-based strength, is built. Phase 7 put the app online at [hoopothesis.streamlit.app](https://hoopothesis.streamlit.app).
 
 ## 1. Scope
 
@@ -321,7 +321,7 @@ Playoff scores start in 2016, when teams stopped qualifying by conference.
 
 **The forecast archive.** Each forecast is a dated folder, `forecasts/2027/<date>/`, with the settings, the team chances, the chances for every unplayed game and, since phase 6, every team's players. ESPN only offers today's rosters, so that last file is the lasting record of who was on each team. A forecast is never replaced, and nothing is saved on a day when nothing changed. The files are plain text in Git, so the commit history shows when each one was published. A date only becomes independent evidence once the forecast is pushed.
 
-**The daily job.** GitHub runs it at 12:17 and 14:17 UTC, which is 8:17 and 10:17 in New York during the season. In 2026 the box-score files were usually updated by 6:30 there, and no 2027 game starts before noon. The second run is a second try, because GitHub can delay or drop scheduled jobs when it is busy. It stops if the day already has a forecast. Each run starts from an empty checkout and downloads everything, so nothing on any one computer is needed. Forecasts came out identical after rounding errors were added on purpose, so running on different machines doesn't create false changes. Two short runs a day fit well within the computing that GitHub's free plan includes for private repositories ($12 a month in December 2026, at $0.006 per Linux minute).
+**The daily job.** GitHub runs it at 12:17 and 14:17 UTC, which is 8:17 and 10:17 in New York during the season. In 2026 the box-score files were usually updated by 6:30 there, and no 2027 game starts before noon. The second run is a second try, because GitHub can delay or drop scheduled jobs when it is busy. It stops if the day already has a forecast. Each run starts from an empty checkout and downloads everything, so nothing on any one computer is needed. Forecasts came out identical after rounding errors were added on purpose, so running on different machines doesn't create false changes. The runs cost nothing, because GitHub doesn't charge public repositories for its standard machines.
 
 **The track record.** Each finished game is scored with the last forecast saved on or before its date, against the home-court baseline. Forfeits don't count, as in the backtest. Replaying 2026 mornings this way gives the same predictions as the backtest.
 
@@ -388,10 +388,10 @@ The extra doubt was fitted by replaying preseasons with last season's final rost
 
 ### Online
 
-The app is prepared for Streamlit Community Cloud. In December 2026 it was the free host that fit: it takes one app from a private repository, reads `uv.lock`, and updates the app after each push. Hugging Face needs a paid plan for apps like this one, and Render puts free apps to sleep after 15 minutes.
+The app runs on Streamlit Community Cloud. In December 2026 it was the free host that fit: it takes one app from a private repository, reads `uv.lock`, and updates the app after each push. Hugging Face needs a paid plan for apps like this one, and Render puts free apps to sleep after 15 minutes.
 
 - **Data comes from the repository.** The daily job copies the clean tables to `published/`, and the app reads them when `data/clean` doesn't exist. It never depends on ESPN or wehoop being reachable when a visitor arrives. Finished seasons and the upcoming one are separate files, and only files with changes are written. A season's daily updates should add about 10 MB to the repository.
-- **Memory is the tight limit.** The host guarantees 690 MB. The app used 708 MB after opening every page once. It now peaks at about 580 MB with four visitors, and 640 MB when they try many settings, because seasons are simulated in blocks, visitors share one copy of the tables and fewer backtests are kept. The simulated results are identical. These numbers were measured on a Mac, so check them on the host.
+- **Memory is the tight limit.** The host guarantees 690 MB. The app used 708 MB after opening every page once. It now peaks at about 580 MB with four visitors, and 640 MB when they try many settings, because seasons are simulated in blocks, visitors share one copy of the tables and fewer backtests are kept. The simulated results are identical. These numbers were measured on a Mac. On the host, every page opened and switching models and seasons caused no trouble on 2026-12-25, but only the owner can see how much memory it uses there.
 - **The project itself may not be installed there**, only its dependencies. `app/find_package.py` adds `src` to the import path.
 - **The data source must be credited**, because its license is CC BY 4.0. The Methods page does.
 
@@ -407,7 +407,7 @@ Each phase ends with something usable and a clear finish line.
 | **4. Simulator** (done) | Season and playoff simulation, scenarios, Simulator page | The 2026 replay completes with checked season-level calibration; 10,000 seasons run in under 2 seconds |
 | **5. 2027 forecast** (done) | Daily refresh command, dated forecast archive, Methods page | A preseason 2027 forecast is saved before May 7 |
 | **6. Extensions** | One at a time. Done: player-based strength. Open: GLM, Kalman filter, Bayesian model, in-game model | It beats the current best model under section 6 |
-| **7. Online** (ready to deploy) | Tables published by the daily job, less memory, credits for the data | Anyone can open the app, and it shows each morning's forecast without help |
+| **7. Online** (done) | Tables published by the daily job, less memory, credits for the data | Anyone can open the app, and it shows each morning's forecast without help |
 
 The backtester comes before the models so that no model is judged by eye.
 
@@ -418,7 +418,7 @@ The backtester comes before the models so that no model is judged by eye.
 | Offseason roster changes make preseason ratings stale | The Players model follows ESPN's current rosters and adds doubt until they are final; teams can be adjusted by hand |
 | ESPN is slow to list a signing or trade | The forecast is only as current as ESPN's rosters. Every download is kept, so a forecast can be checked against what was known |
 | Season odds are overconfident | Win-total coverage is tracked in Model Lab and the simulator allows for later change; both were refitted for 2027 and need refitting before each new season. Ranges were too narrow on 2025-2026, so watch this in 2027 |
-| The daily job stops without anyone noticing | GitHub can email the owner when a run fails, if that is turned on in their notification settings. A missed day can't be made up, but the track record then uses the last forecast before each game |
+| The daily job stops without anyone noticing | GitHub can email the owner when a run fails, if that is turned on in their notification settings. In a public repository, GitHub also switches off scheduled jobs after 60 days without any activity, so check the Actions tab if the updates stop. A missed day can't be made up, but the track record then uses the last forecast before each game |
 | Free sources change or disappear | Dated local snapshots; the app never downloads from the sources |
 | The online host changes its limits or closes | Nothing in the code depends on that host except one short file. Any host that runs Python can serve the app from a copy of the repository |
 | Tiebreaker details are wrong or change | Rules are isolated in `league/` and follow the WNBA standings page; check that page again before each season |
