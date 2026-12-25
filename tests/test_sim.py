@@ -319,3 +319,12 @@ def test_simulate_command_prints_odds(tables, capsys):
     cli.main(["simulate", "--season", "2026", "--as-of", "2026-07-01"])
     printed = capsys.readouterr().out
     assert "Golden State Valkyries" in printed and "title" in printed
+
+
+def test_playing_seasons_in_blocks_changes_nothing(monkeypatch):
+    state, rated = season_state(schedule(results=5)), ratings(np.linspace(-6, 6, 10), 3)
+    whole = simulate(state, rated, playoff_format(2026), count=50)
+    monkeypatch.setattr("hoopothesis.sim.season._BLOCK", 7)
+    blocks = simulate(state, rated, playoff_format(2026), count=50)
+    for name in ("wins", "place", "reached"):
+        assert (getattr(whole, name) == getattr(blocks, name)).all()

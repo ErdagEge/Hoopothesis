@@ -29,7 +29,8 @@ tests until you list what it may not import, so the decision is always made on p
 
 2. Write a function in `clean.py` that turns the raw files into one tidy table. Use
    `franchise_ids()` for teams. Never join on source team IDs: ESPN reuses them.
-3. Add the table to `store.TABLES` and `store.build()`.
+3. Add the table to `store.TABLES` and `store.build()`. It needs a `season` column and must be
+   sorted by it, because the published copy keeps the upcoming season in a separate file.
 4. Add a check to `validate.py` for something you know must be true, such as a row count.
 
 SportsDataverse also publishes play-by-play, lineups, shots and counted possessions in the same

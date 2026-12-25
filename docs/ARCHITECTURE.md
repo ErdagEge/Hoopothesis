@@ -1,12 +1,12 @@
 # Hoopothesis: Architecture and Build Plan
 
-Status: phases 1 (data and league explorer), 2 (league rules), 3 (models and evaluation), 4 (simulator) and 5 (2027 forecast) are built. Phase 6 is a list of extensions, and the first one, player-based strength, is built.
+Status: phases 1 (data and league explorer), 2 (league rules), 3 (models and evaluation), 4 (simulator) and 5 (2027 forecast) are built. Phase 6 is a list of extensions, and the first one, player-based strength, is built. Phase 7 (online) is ready to deploy.
 
 ## 1. Scope
 
 | Decision | Choice |
 |---|---|
-| Audience | Portfolio piece, run locally first |
+| Audience | Portfolio piece, run locally first, then online (phase 7) |
 | Seasons | Replay 2026 to check results, then forecast 2027 |
 | Refresh | Daily at most; no live in-game model at first |
 | Model depth | Team-level first, then player-based strength |
@@ -28,6 +28,7 @@ src/hoopothesis/
 app/          Streamlit pages: display and controls only           built
 data/         raw/ (dated snapshots), clean/ (Parquet), not in git
 forecasts/    one folder per saved forecast, kept in git
+published/    a copy of the clean tables for online copies of the app, kept in git
 tests/
 ```
 
@@ -54,7 +55,7 @@ Dependencies run one way:
 
 The 2027 schedule was checked: 375 games, 25 home and 25 away for every team. The ESPN endpoints are undocumented, so each response is saved and the app always reads the local copy. ESPN only offers today's rosters, so the tables can't be rebuilt as of a day before 2026-12-25, when the first ones were saved.
 
-**Every morning**, a GitHub job (`.github/workflows/daily-forecast.yml`) runs `hoopothesis daily`, which downloads the schedule and results again, rebuilds the tables and saves a forecast. If a download or a check fails, it stops and keeps the last good tables. Box scores can arrive days after a result, and a forecast doesn't wait for them.
+**Every morning**, a GitHub job (`.github/workflows/daily-forecast.yml`) runs `hoopothesis daily --publish`, which downloads the schedule and results again, rebuilds the tables and saves a forecast. If a download or a check fails, it stops and keeps the last good tables. Box scores can arrive days after a result, and a forecast doesn't wait for them.
 
 ESPN's own files for 2026 were run through the same code as a rehearsal. The result matched the wehoop tables exactly: 354 games, with no difference in any column.
 
@@ -385,6 +386,15 @@ The extra doubt was fitted by replaying preseasons with last season's final rost
 | Model lab | Backtests, calibration, season-long forecasts and model comparison |
 | Methods | Formulas, fitted parameters, assumptions and known limits |
 
+### Online
+
+The app is prepared for Streamlit Community Cloud. In December 2026 it was the free host that fit: it takes one app from a private repository, reads `uv.lock`, and updates the app after each push. Hugging Face needs a paid plan for apps like this one, and Render puts free apps to sleep after 15 minutes.
+
+- **Data comes from the repository.** The daily job copies the clean tables to `published/`, and the app reads them when `data/clean` doesn't exist. It never depends on ESPN or wehoop being reachable when a visitor arrives. Finished seasons and the upcoming one are separate files, and only files with changes are written. A season's daily updates should add about 10 MB to the repository.
+- **Memory is the tight limit.** The host guarantees 690 MB. The app used 708 MB after opening every page once. It now peaks at about 580 MB with four visitors, and 640 MB when they try many settings, because seasons are simulated in blocks, visitors share one copy of the tables and fewer backtests are kept. The simulated results are identical. These numbers were measured on a Mac, so check them on the host.
+- **The project itself may not be installed there**, only its dependencies. `app/find_package.py` adds `src` to the import path.
+- **The data source must be credited**, because its license is CC BY 4.0. The Methods page does.
+
 ## 8. Build plan
 
 Each phase ends with something usable and a clear finish line.
@@ -397,6 +407,7 @@ Each phase ends with something usable and a clear finish line.
 | **4. Simulator** (done) | Season and playoff simulation, scenarios, Simulator page | The 2026 replay completes with checked season-level calibration; 10,000 seasons run in under 2 seconds |
 | **5. 2027 forecast** (done) | Daily refresh command, dated forecast archive, Methods page | A preseason 2027 forecast is saved before May 7 |
 | **6. Extensions** | One at a time. Done: player-based strength. Open: GLM, Kalman filter, Bayesian model, in-game model | It beats the current best model under section 6 |
+| **7. Online** (ready to deploy) | Tables published by the daily job, less memory, credits for the data | Anyone can open the app, and it shows each morning's forecast without help |
 
 The backtester comes before the models so that no model is judged by eye.
 
@@ -408,5 +419,6 @@ The backtester comes before the models so that no model is judged by eye.
 | ESPN is slow to list a signing or trade | The forecast is only as current as ESPN's rosters. Every download is kept, so a forecast can be checked against what was known |
 | Season odds are overconfident | Win-total coverage is tracked in Model Lab and the simulator allows for later change; both were refitted for 2027 and need refitting before each new season. Ranges were too narrow on 2025-2026, so watch this in 2027 |
 | The daily job stops without anyone noticing | GitHub can email the owner when a run fails, if that is turned on in their notification settings. A missed day can't be made up, but the track record then uses the last forecast before each game |
-| Free sources change or disappear | Dated local snapshots; the app never reads from the network |
+| Free sources change or disappear | Dated local snapshots; the app never downloads from the sources |
+| The online host changes its limits or closes | Nothing in the code depends on that host except one short file. Any host that runs Python can serve the app from a copy of the repository |
 | Tiebreaker details are wrong or change | Rules are isolated in `league/` and follow the WNBA standings page; check that page again before each season |

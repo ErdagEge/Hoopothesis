@@ -25,6 +25,9 @@ def main(argv: list[str] | None = None) -> None:
     daily.add_argument(
         "--no-download", action="store_true", help="use the tables from the last refresh"
     )
+    daily.add_argument(
+        "--publish", action="store_true", help="also copy the tables to the repository"
+    )
     build = commands.add_parser("build", help="rebuild the tables without downloading")
     build.add_argument("--as-of", type=date.fromisoformat, metavar="YYYY-MM-DD")
     evaluate = commands.add_parser("evaluate", help="score every model on past seasons")
@@ -74,6 +77,8 @@ def _run(args: argparse.Namespace) -> None:
         _show_sizes(store.build())
     if args.command == "daily":
         _save_forecast(UPCOMING_SEASON)
+        if args.publish:
+            print(f"Published {len(store.publish())} new or changed table files.")
 
 
 def _show_sizes(tables: dict[str, pd.DataFrame]) -> None:

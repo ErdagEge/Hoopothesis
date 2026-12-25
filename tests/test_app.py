@@ -1,14 +1,19 @@
 """Run every page the way a browser would and fail on any error."""
 
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 from backtests import load_backtests, simulated
 from streamlit.testing.v1 import AppTest
+from tables import load_tables
 
-from hoopothesis.config import UPCOMING_SEASON
+from hoopothesis.config import UPCOMING_SEASON, data_dir
+from hoopothesis.data import store
 from hoopothesis.forecast import make_forecast
 from hoopothesis.models import MODELS, PREFERRED
 
@@ -23,10 +28,46 @@ def open_page(view: str) -> AppTest:
 
 def test_first_run_without_data_says_what_to_do(tmp_path, monkeypatch):
     monkeypatch.setenv("HOOPOTHESIS_DATA", str(tmp_path))
+    monkeypatch.setenv("HOOPOTHESIS_PUBLISHED", str(tmp_path / "published"))
     page = AppTest.from_file(str(APP / "main.py"), default_timeout=60).run()
     assert not page.exception
     assert page.title[0].value == "No data yet"
     assert page.code[0].value == "uv run hoopothesis refresh"
+
+
+@pytest.mark.realdata
+@pytest.mark.parametrize("view", VIEWS)
+def test_page_opens_online(tables, view, tmp_path, monkeypatch):
+    """An online host has no `data` folder, only the tables published in the repository."""
+    source = data_dir().resolve()
+    monkeypatch.setenv("HOOPOTHESIS_DATA", str(tmp_path / "missing"))
+    monkeypatch.setenv("HOOPOTHESIS_PUBLISHED", str(tmp_path / "published"))
+    if (source / "clean").exists():
+        store.publish(source)
+    else:
+        monkeypatch.delenv("HOOPOTHESIS_PUBLISHED")
+    page = open_page(view)
+    assert not page.exception
+    assert page.title[0].value != "No data yet"
+
+
+@pytest.mark.realdata
+def test_no_page_changes_the_tables_that_visitors_share(tables):
+    for view in VIEWS:
+        assert not open_page(view).exception
+    for name, table in load_tables().items():
+        pd.testing.assert_frame_equal(table, tables[name])
+
+
+def test_the_package_is_found_even_if_it_is_not_installed():
+    """Online hosts may only install the dependencies."""
+    code = (
+        "import sys; sys.path = [p for p in sys.path if not p.endswith('src')]; "
+        f"sys.path.insert(0, {str(APP)!r}); import find_package, hoopothesis"
+    )
+    without = "sys.path = [p for p in sys.path if not p.endswith('src')]; import hoopothesis"
+    assert subprocess.run([sys.executable, "-c", f"import sys; {without}"]).returncode != 0
+    assert subprocess.run([sys.executable, "-c", code]).returncode == 0
 
 
 @pytest.mark.realdata
