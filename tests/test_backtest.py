@@ -23,8 +23,8 @@ def altered(tables: dict, date: pd.Timestamp) -> dict:
         games.loc[late, "home_win"] = False
     boxes["possessions"] = boxes["possessions"].astype(float)
     boxes.loc[boxes["game_id"].isin(games.loc[late, "game_id"]), "possessions"] = 50.0
-    # Other minutes and numbers, and a shorter list. Only a team's first list of a season is
-    # allowed to be known early.
+    # Other minutes and numbers, and a shorter list. Only the list for a team's first game of a
+    # season is allowed to be known early.
     players = tables["player_games"].copy()
     players["production"] = players["production"].astype(float)
     late = players["date"].ge(date)
@@ -32,9 +32,13 @@ def altered(tables: dict, date: pd.Timestamp) -> dict:
         players.loc[late, "minutes"]
     )
     players.loc[late, "production"] = 30.0
-    opening = players.groupby(["season", "franchise_id"])["game_id"].transform("first")
+    sides = [games.assign(franchise_id=games[side]) for side in ("home", "away")]
+    order = pd.concat(sides).sort_values(["date", "game_id"])
+    first = order.groupby(["season", "franchise_id"])["game_id"].first()
+    team_season = pd.MultiIndex.from_frame(players[["season", "franchise_id"]])
+    opening = players["game_id"].to_numpy() == first.reindex(team_season).to_numpy()
     place = players.groupby(["game_id", "franchise_id"]).cumcount()
-    players = players[~(late & players["game_id"].ne(opening) & place.isin([0, 3]))]
+    players = players[~(late & ~opening & place.isin([0, 3]))]
     return {**tables, "games": games, "team_games": boxes, "player_games": players}
 
 
@@ -58,9 +62,18 @@ def test_changing_the_future_never_changes_the_past(name):
     check_no_leakage(name, tables, pd.Timestamp(2011, 5, 15))
 
 
+@pytest.mark.parametrize("name", MODELS)
+def test_a_missing_first_box_score_is_not_replaced_by_a_later_one(name):
+    tables = simulated_tables(league(2), rounds=30)
+    listed = tables["player_games"]
+    date = pd.Timestamp(2011, 5, 15)
+    unknown = listed["season"].eq(2011) & listed["date"].lt(date)
+    check_no_leakage(name, {**tables, "player_games": listed[~unknown]}, date)
+
+
 @pytest.mark.realdata
 @pytest.mark.parametrize("name", MODELS)
-@pytest.mark.parametrize("date", ["2008-07-06", "2024-05-14", "2026-09-10"])
+@pytest.mark.parametrize("date", ["2003-06-01", "2008-07-06", "2024-05-14", "2026-09-10"])
 def test_no_leakage_in_real_seasons(tables, name, date):
     check_no_leakage(name, tables, pd.Timestamp(date))
 

@@ -171,27 +171,37 @@ def _rosters(
     players: np.ndarray,
     current: pd.DataFrame,
 ) -> dict[int, Rosters]:
-    """Each season's opening rosters: the players listed for a team's first game.
+    """Who was on each team before its first game of a season, as far as anyone could know.
 
-    Teams announce that list before the game, so it gives nothing away. `current` is used for
-    teams without one, and may still change until their season starts.
+    That is the list for the team's first game, which it announces in advance. If that list is
+    missing, a later one would give away the future, so the team's last known players are used
+    instead: those in `current`, or the ones from its last game of an earlier season.
     """
+    width = lineups.player.shape[2]
+    places = max(width, *current.groupby("franchise_id").size(), 1)
+    latest = np.full((len(franchises), places), -1)
     by_season = {}
-    places = max(lineups.player.shape[2], *current.groupby("franchise_id").size(), 1)
     for season in games["season"].unique():
-        found = np.full((len(franchises), places), -1)
-        for row in np.flatnonzero(games["season"] == season):
-            for side, team in enumerate((home[row], away[row])):
-                if found[team, 0] < 0:
-                    found[team, : lineups.player.shape[2]] = lineups.player[row, side]
-        started = games["season"].eq(season) & games["status"].eq("final")
-        settled = np.isin(np.arange(len(franchises)), [home[started], away[started]])
+        opening = latest.copy()
+        this_season = games["season"].eq(season)
+        started = this_season & games["status"].eq("final")
+        settled = np.zeros(len(franchises), dtype=bool)
         for team, group in current[current["season"] == season].groupby("franchise_id"):
             number = np.searchsorted(franchises, str(team))
-            if found[number, 0] < 0:
-                ids = np.searchsorted(players, group["player_id"].to_numpy(dtype=int))
-                found[number, : len(ids)] = ids
-        by_season[int(season)] = Rosters(found, settled)
+            ids = np.searchsorted(players, group["player_id"].to_numpy(dtype=int))
+            opening[number] = -1
+            opening[number, : len(ids)] = ids
+            settled[number] = number in home[started] or number in away[started]
+        seen = set()
+        for row in np.flatnonzero(this_season):
+            for team, listed in zip((home[row], away[row]), lineups.player[row], strict=True):
+                if listed[0] >= 0:
+                    latest[team] = -1
+                    latest[team, :width] = listed
+                    if team not in seen:
+                        opening[team], settled[team] = latest[team], True
+                seen.add(team)
+        by_season[int(season)] = Rosters(opening, settled)
     return by_season
 
 

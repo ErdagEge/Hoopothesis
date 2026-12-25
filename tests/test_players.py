@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from hoopothesis.evaluate.backtest import Backtest, GameLog, prepare, walk_forward
-from hoopothesis.models import Efficiency, Players, players
+from hoopothesis.models import Efficiency, Players, Ratings, players
 from hoopothesis.models.players import ROTATION, shares
 
 from .conftest import NOISE, PLAYERS, league, simulated_tables
@@ -170,6 +170,34 @@ def test_each_season_is_counted_once():
     ]
     assert change[0] > 5
     assert change[1] == pytest.approx(0, abs=0.01)
+
+
+def test_without_a_first_list_a_team_keeps_last_seasons_players():
+    # A newcomer replaces player 0 in 2011, and team00's first box score of that year is missing.
+    tables = simulated_tables(league(2), rounds=10)
+    listed = tables["player_games"]
+    listed.loc[listed["season"].eq(2011) & listed["player_id"].eq(0), "player_id"] = 999
+    mine = listed["season"].eq(2011) & listed["franchise_id"].eq("team00")
+    first = listed.loc[mine, "game_id"].iloc[0]
+    tables["player_games"] = listed[~(mine & listed["game_id"].eq(first))]
+    log, result = run(tables)
+
+    def players_of(ratings: Ratings) -> set[int]:
+        people = ratings.players
+        return set(log.players[people.player[people.team == 0]])
+
+    assert players_of(result.preseason[2011]) == set(range(PLAYERS))
+    assert players_of(result.final) == set(range(1, PLAYERS)) | {999}
+    # Nobody knows whether last season's list still holds, so there is extra doubt until one does.
+    assert log.rosters[2011].settled.tolist() == [False] + 11 * [True]
+
+
+def test_a_team_without_any_list_counts_as_newcomers():
+    tables = simulated_tables(league(), rounds=10)
+    listed = tables["player_games"]
+    tables["player_games"] = listed[listed["franchise_id"].ne("team00")]
+    _, result = run(tables)
+    assert result.preseason[2010].strength == pytest.approx(0)
 
 
 def test_games_without_box_scores_still_teach(full_minutes):

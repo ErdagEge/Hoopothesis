@@ -110,6 +110,7 @@ Each one gets an explicit cleaning rule and a test.
 | Three box scores have negative team turnovers | Use the player total instead |
 | Player minutes are missing for 25%, 12% and 5% of games in 2003-2005, and for 6% at most after | Judge those games by the players who were expected to play. From 2009 on, the build stops if more than 2% of a finished season's games lack them |
 | Player minutes add up to about 190 per team instead of 200 until 2008 | Use each player's share of the team's minutes |
+| A team's first box score of a season can be missing (all of 2003 and one team in 2004) | Never use a later list instead, because that would reveal who joined or left. Use the last known players, with extra doubt |
 | A player can be listed twice in one box score | Keep the row with more minutes |
 | The order of a player list could reveal who played most | Sort by player ID, never by minutes. A test shuffles the lists and expects the same predictions |
 | 2003-2005 used 20-minute halves and a 30-second shot clock | Pace and efficiency models start in 2006; score-only models start in 2003 |
@@ -165,7 +166,7 @@ strength(team) = 5 * sum over players of (share of the team's minutes) * value
 | Across seasons | A weighted average in which older seasons count less, plus 100 minutes at a newcomer's level. Values follow players to new teams |
 | Newcomers | All start at the same value, 2 points per 40 minutes below average |
 | Expected minutes | A recent average in which newer games count more. The usual minutes from earlier seasons count as one game, and first-year players start at 11 minutes, their average |
-| Who is on the team | The players listed for the last game. Before a season's first game, those listed for that game, which teams announce in advance. For a season that hasn't started, ESPN's current rosters |
+| Who is on the team | The players listed for the last game. Before a season's first game, those listed for that game, which teams announce in advance. If that list is missing, or the season hasn't started, the last known players: ESPN's current rosters for the upcoming season, last season's final list for earlier ones |
 | Learning from results | The same regression as Efficiency, with players in place of teams. Each game is judged by who really played, and for how long |
 | Doubt | Follows from the doubt about each player. Until a team's season starts there is extra doubt, because its roster can still change |
 

@@ -118,8 +118,7 @@ class Players(Model):
         design = np.zeros((len(self._roster), len(self._value)))
         design[teams, self._slot[self._roster[teams, places]]] = 5 * part[teams, places]
         # Newcomers are assumed to play the minutes that nobody else is expected to.
-        open_part = np.where(listed.any(axis=1), 1 - part.sum(axis=1), 0.0)
-        return design, -5 * self.newcomer_gap * open_part
+        return design, -5 * self.newcomer_gap * (1 - part.sum(axis=1))
 
     def learn(self, slate: Slate, results: Results) -> None:
         margin = self._pace.adjust(results) - self.home_advantage * slate.home_court
