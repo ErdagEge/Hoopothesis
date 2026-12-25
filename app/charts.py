@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -384,6 +385,165 @@ def season_comparison(seasons: pd.Series, lines: dict[str, pd.Series], unit: str
         )
     figure.update_layout(showlegend=True, hovermode="x unified")
     _season_axis(figure, seasons)
+    return figure
+
+
+def chances(labels: Sequence[str], values: pd.Series, before: pd.Series | None = None) -> go.Figure:
+    """A chance per team. `before` marks where each one stood without the what-if changes."""
+    c = ink()
+    figure = _figure(30 * len(labels) + 70)
+    figure.add_bar(
+        y=labels,
+        x=values,
+        orientation="h",
+        width=0.62,
+        name="What if" if before is not None else "Chance",
+        marker={"color": c.blue, "cornerradius": 4},
+        hovertemplate="<b>%{x:.1%}</b> %{y}<extra></extra>",
+    )
+    furthest = values
+    labels_shown = [_chance_text(value) for value in values]
+    if before is not None:
+        labels_shown = [
+            f"{now} (was {_chance_text(old).strip()})"
+            for now, old in zip(labels_shown, before, strict=True)
+        ]
+        figure.add_scatter(
+            y=labels,
+            x=before,
+            mode="markers",
+            name="Original forecast",
+            marker={
+                "symbol": "line-ns",
+                "size": 18,
+                "line": {"color": c.orange, "width": 3},
+            },
+            hovertemplate="<b>%{x:.1%}</b> originally<extra></extra>",
+        )
+        furthest = np.maximum(values.to_numpy(), before.to_numpy())
+        figure.update_layout(showlegend=True)
+    # Labels sit past both the bar and the marker, so neither can cover them.
+    figure.add_scatter(
+        y=labels,
+        x=furthest,
+        mode="text",
+        text=labels_shown,
+        textposition="middle right",
+        textfont={"color": c.text},
+        cliponaxis=False,
+        hoverinfo="skip",
+        showlegend=False,
+    )
+    # Labels have a fixed width in pixels, so they get a margin and not a share of the axis.
+    figure.update_layout(margin_r=45 if before is None else 115)
+    figure.update_xaxes(range=[0, 1.02 * float(np.max(furthest))], tickformat=".0%")
+    figure.update_yaxes(autorange="reversed", showgrid=False, tickfont={"color": c.text})
+    return figure
+
+
+def _chance_text(value: float) -> str:
+    """Whole percentages. Rare events aren't rounded away, unless they never happened."""
+    if 0 < value < 0.01:
+        return " <1%"
+    if 0.99 < value < 1:
+        return " >99%"
+    return f" {value:.0%}"
+
+
+def win_ranges(
+    labels: Sequence[str],
+    average: pd.Series,
+    low: pd.Series,
+    high: pd.Series,
+    actual: pd.Series | None = None,
+) -> go.Figure:
+    """Average wins and a likely range per team, with the real total when it is known."""
+    c = ink()
+    figure = _figure(30 * len(labels) + 90, "Wins")
+    figure.add_scatter(
+        x=average,
+        y=labels,
+        mode="markers",
+        name="Forecast",
+        marker={"color": c.blue, "size": 10},
+        error_x={
+            "array": high - average,
+            "arrayminus": average - low,
+            "color": c.blue,
+            "thickness": 2,
+            "width": 0,
+        },
+        customdata=np.column_stack([low, high]),
+        hovertemplate=(
+            "<b>%{x:.1f} wins</b> %{y}<br>80% range %{customdata[0]:.0f} to "
+            "%{customdata[1]:.0f}<extra></extra>"
+        ),
+    )
+    if actual is not None:
+        figure.add_scatter(
+            x=actual,
+            y=labels,
+            mode="markers",
+            name="Actual",
+            marker={
+                "symbol": "diamond",
+                "color": c.orange,
+                "size": 11,
+                "line": {"color": c.surface, "width": 2},
+            },
+            hovertemplate="<b>%{x} wins</b> in reality<extra></extra>",
+        )
+        figure.update_layout(showlegend=True)
+    figure.update_yaxes(autorange="reversed", showgrid=False, tickfont={"color": c.text})
+    return figure
+
+
+def place_grid(labels: Sequence[str], chance: pd.DataFrame) -> go.Figure:
+    """Chance of each finishing place: a row per team, darker for likelier."""
+    c = ink()
+    values = chance.to_numpy()
+    text = [[f"{value:.0%}"[:-1] if value >= 0.005 else "" for value in row] for row in values]
+    figure = _figure(30 * len(labels) + 90, "Place (numbers are percentages)")
+    figure.add_heatmap(
+        z=values,
+        x=list(chance.columns),
+        y=list(labels),
+        text=text,
+        texttemplate="%{text}",
+        textfont={"size": 11},
+        # One hue, from the page background to the main blue.
+        colorscale=[[0, c.surface], [1, c.blue]],
+        zmin=0,
+        zmax=max(0.3, float(values.max())),
+        showscale=False,
+        xgap=2,
+        ygap=2,
+        hovertemplate="<b>%{z:.1%}</b> chance that %{y} finish in place %{x}<extra></extra>",
+    )
+    figure.update_layout(xaxis_ticks="", yaxis_ticks="")
+    figure.add_vline(8.5, line={"color": c.muted, "width": 1.5, "dash": "6px,4px"})
+    figure.update_xaxes(dtick=1, showgrid=False)
+    figure.update_yaxes(autorange="reversed", showgrid=False, tickfont={"color": c.text})
+    return figure
+
+
+def chance_history(dates: pd.Series, lines: dict[str, pd.Series]) -> go.Figure:
+    """Up to two chances through a season."""
+    c = ink()
+    figure = _figure(320)
+    for (name, values), color in zip(lines.items(), (c.blue, c.orange), strict=True):
+        figure.add_scatter(
+            x=dates,
+            y=values,
+            name=name,
+            mode="lines+markers",
+            line={"color": color, "width": 2},
+            marker={"size": 8, "line": {"color": c.surface, "width": 2}},
+            hovertemplate="<b>%{y:.0%}</b><extra>" + name + "</extra>",
+        )
+    figure.update_layout(showlegend=True, hovermode="x unified")
+    figure.update_xaxes(showgrid=False, tickformat="%b %-d", hoverformat="%b %-d")
+    figure.update_yaxes(range=[-0.03, 1.03], tickformat=".0%")
     return figure
 
 

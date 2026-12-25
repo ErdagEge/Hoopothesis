@@ -1,6 +1,6 @@
 # Hoopothesis: Architecture and Build Plan
 
-Status: phases 1 (data and league explorer), 2 (league rules) and 3 (models and evaluation) are built. Phases 4 to 6 are planned.
+Status: phases 1 (data and league explorer), 2 (league rules), 3 (models and evaluation) and 4 (simulator) are built. Phases 5 and 6 are planned.
 
 ## 1. Scope
 
@@ -23,7 +23,7 @@ src/hoopothesis/
   league/     season rules, standings, tiebreakers, bracket        built
   models/     team-strength models behind one shared interface     built
   evaluate/   backtests, metrics, calibration, tuning              built
-  sim/        season and playoff Monte Carlo, scenarios            phase 4
+  sim/        season and playoff Monte Carlo, scenarios            built
 app/          Streamlit pages: display and controls only           built
 data/         raw/ (dated snapshots), clean/ (Parquet), not in git
 tests/
@@ -147,14 +147,18 @@ GLMs, Kalman filters and Bayesian hierarchical models fit the same interface and
 
 For each simulated season:
 
-1. Draw one set of team strengths, so uncertainty carries through the whole season.
+1. Draw one set of team strengths from the model's estimate and its uncertainty, plus an allowance of 1.75 points per team for later change. Keep them to the end, so a misjudged team is misjudged in every game.
 2. Keep completed games and simulate the remaining margins. Tied margins are resolved as overtime.
 3. Build the standings and apply the tiebreakers.
 4. Play the bracket: 1v8 and 4v5 on one side, 2v7 and 3v6 on the other.
 
-**Output:** playoff, seed, Finals and title probabilities; win distributions; and the Monte Carlo error on each.
+**Output:** playoff, seed, Finals and title probabilities, and win distributions. With 10,000 seasons, simulation luck moves a chance by at most about 1 point.
 
-**Speed:** a throwaway prototype ran 10,000 seasons of the real 2027 schedule, with tiebreakers and playoffs, in about 0.55 seconds on this Mac. No compiled code is needed. In the finished `league/` code, standings, tiebreakers and the bracket take about 0.04 seconds of that.
+**Speed:** 10,000 seasons of the 2027 schedule, with tiebreakers and playoffs, take about 0.1 seconds on this Mac. A test fails if it ever takes 2 seconds.
+
+**Replays:** a forecast can start from any morning of a past season. Later results are hidden, and playoff series continue from their score that day.
+
+**Allowance for change:** ratings describe a team today, but injuries, trades and form move it afterwards. Without an allowance, win ranges were slightly too narrow. The value was fitted to win totals from 2010-2021, where anything from 1.5 to 2 points did about equally well.
 
 ### Tiebreakers
 
@@ -197,7 +201,7 @@ A scenario is a small set of changes applied on top of a fitted model:
 | Rating sensitivity | Changes how fast ratings react; triggers a refit |
 | Locked result | Fixes the winner; the margin is drawn to match |
 
-Baseline and scenario use the same random numbers, so differences come from the change and not from simulation noise.
+Baseline and scenario use the same random numbers, so differences come from the change and not from simulation noise. Finished games never change, and a team adjustment without an end date also applies in the playoffs.
 
 ## 6. Evaluation
 
@@ -227,17 +231,35 @@ Brier score, where lower is better:
 |---|---|---|---|
 | Efficiency | 0.2123 | 0.2081 | 0.2110 |
 | Pythagorean | 0.2133 | 0.2094 | 0.2116 |
-| Elo | 0.2143 | 0.2108 | 0.2101 |
+| Elo | 0.2143 | 0.2107 | 0.2100 |
 | Bradley-Terry | 0.2163 | 0.2113 | 0.2123 |
 | Home court only | 0.2431 | 0.2492 | 0.2466 |
 
 - **Every model clearly beats the baseline** in every period.
-- **Efficiency is the default.** It led on 2010-2021 and 2022-2024. Its error was 1.0% lower than Elo's on 2010-2021 (95% interval 0.2% to 1.7%) and 1.3% lower on 2022-2024 (-0.2% to 2.7%). It also estimates its own uncertainty, which the simulator needs.
-- **The final check didn't confirm that lead.** Elo was 0.4% better on 2025-2026, well within noise. Treat the two as equally good. The default stays, because changing it now would turn the final check into another round of choosing.
+- **Efficiency is the default.** It led on 2010-2021 and 2022-2024. Its error was 1.0% lower than Elo's on 2010-2021 (95% interval 0.3% to 1.7%) and 1.3% lower on 2022-2024 (-0.2% to 2.7%). It also estimates its own uncertainty, which the simulator needs.
+- **The final check didn't confirm that lead.** Elo was 0.5% better on 2025-2026, well within noise. Treat the two as equally good. The default stays, because changing it now would turn the final check into another round of choosing.
 - **Pace adjustment is worth little.** Efficiency with plain margins had a 0.08% higher Brier score on 2010-2021.
 - **Win probabilities are well calibrated** on 2025-2026, but actual margins were about 9% more spread out than predicted. Refit the noise on all seasons before forecasting 2027.
 
+- **Elo's row was scored twice.** Phase 4 changed how unsure Elo is about each team, because its preseason win ranges were too narrow in 2010-2024. Its 2025-2026 score is therefore not a first look, though it barely moved (0.2101 before).
+
+### Phase 4 results
+
 **Season-level metrics:** playoff-qualification Brier score and coverage of win-total ranges, measured in preseason and at 25%, 50% and 75% of the season. Title odds are reported but can't be validated properly with one champion a year.
+
+These are for Efficiency. Each cell lists the four points in the season in that order.
+
+| Seasons | Team-seasons | Real wins inside the 80% range | Average miss (wins) | Playoff Brier | Same chance for every team |
+|---|---|---|---|---|---|
+| 2010-2021 (fitting) | 144 | 79, 81, 81, 82% | 4.1, 2.8, 2.0, 1.2 | 0.173, 0.086, 0.060, 0.045 | 0.222 |
+| 2022-2024 | 36 | 78, 83, 81, 78% | 5.1, 3.3, 1.8, 1.3 | 0.200, 0.174, 0.082, 0.099 | 0.222 |
+| 2025-2026 (final check) | 28 | 75, 79, 68, 75% | 6.0, 3.4, 2.9, 1.4 | 0.201, 0.064, 0.039, 0.009 | 0.243 |
+
+Playoff scores start in 2016, when teams stopped qualifying by conference.
+
+- **Ranges are honest on 2010-2024**, but those seasons were used to set or check the allowance.
+- **They were somewhat too narrow on 2025-2026**, holding 74% on average instead of 80%. With 28 team-seasons that could be chance. Margins were also more spread out than predicted in those seasons, so refit the noise and the allowance together before forecasting 2027.
+- **Preseason playoff odds are only modestly better than guessing.** They improve quickly once games are played.
 
 ## 7. App pages
 
@@ -246,8 +268,8 @@ Brier score, where lower is better:
 | League Explorer | Margins, pace, efficiency, home advantage and rest trends |
 | Standings and playoffs | Final standings, how each tie was broken, and playoff results |
 | Matchup | Win probability for any two teams, with a point-by-point breakdown |
-| Season Simulator | Playoff, seed and title odds, with scenario controls beside the baseline |
-| Model Lab | Backtests, calibration and model comparison |
+| Season simulator | Playoff, seed and title odds for 2016-2027, from any date, with what-if changes marked against the original forecast |
+| Model Lab | Backtests, calibration, season-long forecasts and model comparison |
 | Methods | Formulas, assumptions and known limits |
 
 ## 8. Build plan
@@ -259,7 +281,7 @@ Each phase ends with something usable and a clear finish line.
 | **1. Data** (done) | Project setup, download, cleaning, clean tables, League Explorer | Every problem in section 3 has a passing test; game counts match each season's schedule |
 | **2. League rules** (done) | Standings, tiebreakers, bracket formats | Playoff seeding for 2016-2026 is reproduced; hand-written cases cover the untested rules |
 | **3. Models and evaluation** (done) | Backtester first, then Elo, efficiency, Pythagorean, Bradley-Terry; Matchup and Model Lab pages | The leakage test passes; every model is scored against the baseline |
-| **4. Simulator** | Season and playoff simulation, scenarios, Simulator page | The 2026 replay completes with checked season-level calibration; 10,000 seasons run in under 2 seconds |
+| **4. Simulator** (done) | Season and playoff simulation, scenarios, Simulator page | The 2026 replay completes with checked season-level calibration; 10,000 seasons run in under 2 seconds |
 | **5. 2027 forecast** | Daily refresh command, dated forecast archive, Methods page | A preseason 2027 forecast is saved before May 7 |
 | **6. Extensions** | One at a time: GLM, Kalman filter, Bayesian model, player-based strength, in-game model | It beats the current best model under section 6 |
 
@@ -270,6 +292,6 @@ The backtester comes before the models so that no model is judged by eye.
 | Risk | Response |
 |---|---|
 | Offseason roster changes make preseason ratings stale | Wide preseason uncertainty and manual team adjustments; player-based strength is the leading extension |
-| Season odds are overconfident | Check win-total coverage and widen the strength uncertainty if needed |
+| Season odds are overconfident | Win-total coverage is tracked in Model Lab and the simulator allows for later change; refit both before each forecast |
 | Free sources change or disappear | Dated local snapshots; the app never reads from the network |
 | Tiebreaker details are wrong or change | Rules are isolated in `league/` and follow the WNBA standings page; check that page again before each season |

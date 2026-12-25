@@ -4,8 +4,8 @@ WNBA data analysis, win probability models and playoff simulation, with the math
 
 ![Team ratings page](docs/team-ratings.jpg)
 
-**Status:** the data pipeline, league explorer, league rules and win probability models are
-working. The season simulator and a 2027 forecast come next. See the
+**Status:** the data pipeline, league explorer, league rules, win probability models and season
+simulator are working. A dated 2027 forecast comes next. See the
 [build plan](docs/ARCHITECTURE.md#8-build-plan).
 
 ## Get started
@@ -29,6 +29,7 @@ then runs entirely from those local files.
 |---|---|
 | Team ratings | How good was each team, after accounting for how fast it played? |
 | Matchup | Who would win, by how much, and why? |
+| Season simulator | Who makes the playoffs, who wins the title, and what would change that? |
 | Standings and playoffs | Who qualified, how were ties broken, and what happened next? |
 | Franchise history | How has each franchise performed over time, wherever it has played? |
 | League trends | How have home-court advantage, pace, efficiency and rest effects changed? |
@@ -57,6 +58,20 @@ uv run hoopothesis evaluate --seasons 2025 2026
 ```bash
 uv run hoopothesis tune
 ```
+
+## Season simulator
+
+The simulator plays out the rest of a season 10,000 times in about 0.1 seconds, with the real
+schedule, tiebreakers and playoff format. You can change home advantage, make a team better or
+worse, or decide games in advance, and see how the odds move.
+
+```bash
+uv run hoopothesis simulate --season 2026 --as-of 2026-08-01
+```
+
+Replaying past seasons shows how far to trust it. On 2010-2024, about 80% of real win totals fell
+inside the 80% range, as they should. On 2025-2026, the final check, 74% did. The
+[full results](docs/ARCHITECTURE.md#phase-4-results) cover playoff odds too.
 
 ## Data
 
@@ -98,6 +113,7 @@ uv run ruff check .
 | `src/hoopothesis/league` | Standings, tiebreakers and playoff formats |
 | `src/hoopothesis/models` | Team-strength models behind one interface |
 | `src/hoopothesis/evaluate` | Backtests, scores and tuning |
+| `src/hoopothesis/sim` | Season and playoff simulation, and what-if changes |
 | `app` | Streamlit pages and charts |
 | `docs` | [Architecture and build plan](docs/ARCHITECTURE.md), [how to extend it](docs/EXTENDING.md) |
 

@@ -92,6 +92,27 @@ def test_swapping_home_and_away_at_a_neutral_site_flips_the_probability():
     assert (ratings.win_probability(Slate(a, b, neutral + 1)) > forward).all()
 
 
+def test_elo_doubt_starts_wide_and_settles():
+    log = prepare(**simulated_tables(league(), rounds=40))
+    result = walk_forward(Elo(), log)
+    doubt = [np.sqrt(r.covariance.diagonal()) for r in (result.preseason[2010], result.final)]
+    assert doubt[0] == pytest.approx(Elo().preseason_sd)
+    assert doubt[1] == pytest.approx(Elo().settled_sd)
+
+
+@pytest.mark.parametrize("name", RATED)
+def test_sensitivity_changes_how_fast_ratings_move(name):
+    tables = simulated_tables(league(), rounds=5)
+    log = prepare(**tables)
+    moved = [
+        np.abs(walk_forward(MODELS[name]().with_sensitivity(f), log).final.strength).mean()
+        for f in (0.5, 1.0, 2.0)
+    ]
+    assert moved[0] < moved[1] < moved[2]
+    same = walk_forward(MODELS[name](), log).final.strength
+    assert np.abs(same).mean() == pytest.approx(moved[1])
+
+
 def test_a_matchup_adds_up_and_agrees_with_the_slate():
     ratings = Ratings(np.array([6.0, 1.0]), np.diag([4.0, 9.0]), 2.0, 11.0)
     game = ratings.matchup(0, 1)

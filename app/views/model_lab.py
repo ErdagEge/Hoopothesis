@@ -2,9 +2,10 @@
 
 import charts
 import streamlit as st
-from backtests import load_backtests
+from backtests import load_backtests, load_season_forecasts
 
 from hoopothesis.evaluate import metrics, tuning
+from hoopothesis.evaluate.seasons import season_scores
 from hoopothesis.models import BASELINE, MODELS, PREFERRED
 
 PERIODS = {
@@ -160,6 +161,39 @@ with season_side:
             "noise. Playoff games are included."
         )
 
+st.subheader("Season-long forecasts")
+st.caption(
+    f"Each season replayed from four points in time, using only what was known then. {model_name}, "
+    f"{first}-{last}"
+)
+forecasts = load_season_forecasts(model_name)
+scores = season_scores(forecasts[forecasts["season"].between(first, last)])
+stages = {0.0: "Preseason", 0.25: "25% played", 0.5: "Halfway", 0.75: "75% played"}
+shares = ["held_50", "held_80", "held_95"]
+st.dataframe(
+    scores.assign(stage=scores["share_played"].map(stages), **100 * scores[shares]),
+    hide_index=True,
+    column_order=["stage", "win_miss", *shares, "playoff_brier", "guess_brier"],
+    column_config={
+        "stage": "Forecast made",
+        "win_miss": st.column_config.NumberColumn("Average miss (wins)", format="%.1f"),
+        "held_50": st.column_config.NumberColumn("In 50% range", format="%.0f%%"),
+        "held_80": st.column_config.NumberColumn("In 80% range", format="%.0f%%"),
+        "held_95": st.column_config.NumberColumn("In 95% range", format="%.0f%%"),
+        "playoff_brier": st.column_config.NumberColumn("Playoff Brier", format="%.3f"),
+        "guess_brier": st.column_config.NumberColumn("Guessing", format="%.3f"),
+    },
+)
+with st.expander("Data and method"):
+    st.markdown(
+        "If the ranges are honest, the real win total lands in the 80% range about 80% of the "
+        "time. Playoff Brier is the squared error of each team's playoff chance, and 'Guessing' "
+        "gives every team the same chance. It starts in 2016, when teams stopped qualifying by "
+        f"conference. This table rests on {int(scores['team_seasons'].iloc[0])} team-seasons, and "
+        "teams in one season aren't independent, so small gaps mean little. Title odds can't be "
+        "checked this way, because there is only one champion a year."
+    )
+
 st.subheader("How the models work")
 for name, (formula, explanation) in FORMULAS.items():
     with st.expander(name):
@@ -168,7 +202,8 @@ for name, (formula, explanation) in FORMULAS.items():
         parameters = MODELS[name]().parameters
         shown = {
             "carry": "Share of last season's strength kept",
-            "preseason_sd": "Doubt about a team's strength (points)",
+            "preseason_sd": "Doubt about a team before the season (points)",
+            "settled_sd": "Doubt that never goes away (points)",
             "noise": "Randomness of one game (points)",
             "k": "Step size (K)",
             "exponent": "Exponent (x)",

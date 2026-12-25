@@ -1,8 +1,11 @@
 """Run every page the way a browser would and fail on any error."""
 
+import os
 from pathlib import Path
 
+import numpy as np
 import pytest
+from backtests import load_backtests
 from streamlit.testing.v1 import AppTest
 
 APP = Path(__file__).parents[1] / "app"
@@ -85,3 +88,64 @@ def test_model_lab_for_every_model_and_period(tables):
         page = page.selectbox[0].set_value(name).run()
         page = page.selectbox[1].set_value(name).run()
         assert not page.exception
+
+
+@pytest.mark.realdata
+def test_backtests_rerun_when_a_score_is_corrected(tables, tmp_path, monkeypatch):
+    (tmp_path / "clean").mkdir()
+    for name, table in tables.items():
+        table.to_parquet(tmp_path / "clean" / f"{name}.parquet", index=False)
+    monkeypatch.setenv("HOOPOTHESIS_DATA", str(tmp_path))
+    before = load_backtests()[1]["Efficiency"].final.strength.copy()
+
+    # The same games on the same dates, with one corrected result.
+    games = tables["games"].copy()
+    last = games[games["season"].eq(2026) & games["phase"].eq("regular")].index[-1]
+    games.loc[last, ["home_score", "away_score"]] = [150, 50]
+    path = tmp_path / "clean" / "games.parquet"
+    games.to_parquet(path, index=False)
+    os.utime(path, (path.stat().st_atime, path.stat().st_mtime + 10))
+    assert not np.allclose(load_backtests()[1]["Efficiency"].final.strength, before)
+
+
+@pytest.mark.realdata
+@pytest.mark.parametrize("season", [2027, 2026, 2020, 2016])
+def test_simulator_opens_for_every_kind_of_season(tables, season):
+    page = open_page("simulator.py")
+    page.selectbox(key="season").set_value(season).run()
+    assert not page.exception
+
+
+@pytest.mark.realdata
+def test_simulator_replays_a_season_to_its_real_end(tables):
+    page = open_page("simulator.py")
+    page.selectbox(key="season").set_value(2026).run()
+    last = tables["games"].query("season == 2026")["date"].max()
+    page.select_slider(key="date-2026").set_value(last).run()
+    assert not page.exception
+    # Only game 7 of the Finals is left, so two teams still have a chance.
+    assert (page.dataframe[0].value["title"] > 0).sum() == 2
+
+
+@pytest.mark.realdata
+def test_simulator_what_if_controls(tables):
+    page = open_page("simulator.py")
+    unchanged = page.dataframe[0].value
+    assert "title_change" not in unchanged
+
+    page.multiselect(key="teams-2027").set_value(["dream"]).run()
+    assert not page.exception
+    changed = page.dataframe[0].value
+    # Three points worse per game, by default.
+    assert changed.loc["dream", "title_change"] < -3
+    assert changed.loc["dream", "playoffs_change"] < -3
+    assert changed["title_change"].sum() == pytest.approx(0, abs=0.01)
+
+    page.multiselect(key="teams-2027").set_value([])
+    page.slider(key="sensitivity").set_value(2.0).run()
+    assert not page.exception
+    locked = page.multiselect(key="locked-2027-None")
+    both = [label for label in locked.options if label.endswith("May 7")][:2]
+    locked.set_value(both).run()
+    assert not page.exception
+    assert page.warning

@@ -6,7 +6,7 @@ relative to an average team, so any model can be compared with, or swapped for, 
 """
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from typing import ClassVar
 
 import numpy as np
@@ -27,6 +27,10 @@ class Slate:
     home: np.ndarray
     away: np.ndarray
     home_court: np.ndarray  # 1.0, or 0.0 at a neutral site
+
+    def only(self, games: np.ndarray) -> "Slate":
+        """Some of the day's games."""
+        return Slate(self.home[games], self.away[games], self.home_court[games])
 
 
 @dataclass(frozen=True)
@@ -88,6 +92,11 @@ class Ratings:
         """Chance that the home team wins."""
         return ndtr(self.expected_margin(slate) / self.spread(slate))
 
+    def subset(self, teams: np.ndarray) -> "Ratings":
+        """The same ratings for some of the teams, in the given order."""
+        covariance = self.covariance[np.ix_(teams, teams)]
+        return Ratings(self.strength[teams], covariance, self.home_advantage, self.noise)
+
     def matchup(self, home: int, away: int, *, neutral: bool = False) -> Matchup:
         """The prediction for a single game between two teams."""
         slate = Slate(np.array([home]), np.array([away]), np.array([float(not neutral)]))
@@ -116,6 +125,17 @@ class Model(ABC):
 
     name: ClassVar[str]
     fixed: ClassVar[tuple[str, ...]] = ()  # parameters that tuning leaves alone
+    reacts_through: ClassVar[str] = "preseason_sd"  # what decides how fast ratings move
+
+    def with_sensitivity(self, factor: float) -> "Model":
+        """The same model, reacting to new results `factor` times as strongly.
+
+        Ratings that start from a preseason guess react through how much that guess is trusted:
+        it counts as (noise / preseason_sd) ** 2 games.
+        """
+        change = np.sqrt(factor) if self.reacts_through == "preseason_sd" else factor
+        value = getattr(self, self.reacts_through) * float(change)
+        return replace(self, **{self.reacts_through: value})
 
     def reset(self, team_count: int) -> None:
         """Forget everything. Called once, before the first season."""

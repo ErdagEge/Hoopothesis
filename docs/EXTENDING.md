@@ -58,12 +58,23 @@ file in `app/views/` automatically.
 
    The base class handles carrying strengths over the winter, expansion teams and home
    advantage. Parameters are dataclass fields.
-2. Add it to `MODELS` in `models/__init__.py`. The backtester, both app pages, and the leakage
-   and accuracy tests then include it. Add its formula to `FORMULAS` in
+   If your model has a parameter for how fast it reacts to results, name it in `reacts_through`.
+   The simulator's sensitivity control changes that one. By default it's `preseason_sd`.
+2. Add it to `MODELS` in `models/__init__.py`. The backtester, the simulator, the app pages, and
+   the leakage and accuracy tests then include it. Add its formula to `FORMULAS` in
    `app/views/model_lab.py`.
 3. Run `uv run hoopothesis tune` and copy the fitted values into the defaults.
 4. Compare it on 2022-2024 with `uv run hoopothesis evaluate`. Look at 2025-2026 only once it's
    finished. Changing a model after seeing those seasons makes them useless as a check.
+
+## Add a what-if change
+
+1. Add a field to `Scenario` in `src/hoopothesis/sim/scenario.py`, with a default that changes
+   nothing.
+2. Apply it in `src/hoopothesis/sim/season.py`. If it needs its own random numbers, give it its
+   own stream in `simulate()`. Otherwise it shifts the luck in every later game, and comparisons
+   with the original forecast become noisy.
+3. Add a control to `app/views/simulator.py` and a test to `tests/test_sim.py`.
 
 ## Change a league rule
 
@@ -82,5 +93,7 @@ error if the rules call for a series that was never played.
 2. Update `reference/teams.csv` for new, renamed or relocated teams. A relocated team keeps its
    `franchise_id`. An expansion team gets a new one.
 3. Move the season constants in `config.py` forward.
-4. Check the [WNBA standings page](https://www.wnba.com/standings) for changes to the tiebreakers
+4. Refit with `uv run hoopothesis tune`, and recheck `SEASON_CHANGE_SD` in `sim/season.py` against
+   the season-long forecasts in Model lab.
+5. Check the [WNBA standings page](https://www.wnba.com/standings) for changes to the tiebreakers
    or playoff format.

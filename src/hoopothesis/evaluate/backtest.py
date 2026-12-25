@@ -27,11 +27,15 @@ class GameLog:
     active: dict[int, np.ndarray]
     debuts: dict[int, np.ndarray]
 
+    def numbers(self, franchise_ids: np.ndarray) -> np.ndarray:
+        """Each franchise's position in the ratings."""
+        return np.searchsorted(self.franchises, franchise_ids)
+
     def before(self, season: int) -> "GameLog":
         """The same log without a season and everything after it."""
         days = [day for day in self.days if day.season < season]
         end = days[-1].rows.stop
-        results = _slice(self.results, slice(0, end))
+        results = _pick(self.results, slice(0, end))
         return GameLog(
             self.franchises, self.games.iloc[:end], results, days, self.active, self.debuts
         )
@@ -41,8 +45,20 @@ class GameLog:
 class Backtest:
     predictions: pd.DataFrame  # one row per game
     ratings: dict[pd.Timestamp, Ratings]  # each morning, before that day's games
+    after: dict[int, Ratings]  # at the end of each season, or its latest result
     preseason: dict[int, Ratings]
-    final: Ratings
+
+    @property
+    def final(self) -> Ratings:
+        return self.after[max(self.after)]
+
+    def ratings_on(self, season: int, date: pd.Timestamp | None = None) -> Ratings:
+        """Ratings on the morning of a date, or after the season's latest result."""
+        if date is not None:
+            for day in self.ratings:
+                if day.year == season and day >= date:
+                    return self.ratings[day]
+        return self.after[season]
 
 
 def prepare(games: pd.DataFrame, team_games: pd.DataFrame, teams: pd.DataFrame) -> GameLog:
@@ -84,12 +100,14 @@ def prepare(games: pd.DataFrame, team_games: pd.DataFrame, teams: pd.DataFrame) 
 def walk_forward(model: Model, log: GameLog) -> Backtest:
     """Run a model through the log. Games that haven't been played yet are only predicted."""
     margin, spread, chance = np.empty((3, len(log.games)))
-    ratings, preseason = {}, {}
+    ratings, preseason, after = {}, {}, {}
     played = ~np.isnan(log.results.home_points)
     season = None
     model.reset(len(log.franchises))
     for day in log.days:
         if day.season != season:
+            if season is not None:
+                after[season] = model.ratings()
             season = day.season
             model.start_season(log.active[season], log.debuts[season])
             preseason[season] = model.ratings()
@@ -97,11 +115,13 @@ def walk_forward(model: Model, log: GameLog) -> Backtest:
         margin[day.rows] = today.expected_margin(day.slate)
         spread[day.rows] = today.spread(day.slate)
         chance[day.rows] = today.win_probability(day.slate)
-        if played[day.rows].all():
-            model.update(day.slate, _slice(log.results, day.rows))
-        elif played[day.rows].any():
-            raise ValueError(f"{day.date:%Y-%m-%d} mixes played and unplayed games")
+        # A refresh can land between two games on the same day, so learn only from finished ones.
+        done = played[day.rows]
+        if done.any():
+            finished = np.arange(day.rows.start, day.rows.stop)[done]
+            model.update(day.slate.only(done), _pick(log.results, finished))
 
+    after[season] = model.ratings()
     columns = ["game_id", "season", "date", "phase", "home", "away", "neutral"]
     predictions = log.games[columns].assign(
         expected_margin=margin,
@@ -110,10 +130,10 @@ def walk_forward(model: Model, log: GameLog) -> Backtest:
         margin=log.results.margin,
         home_win=np.where(played, log.results.margin > 0, np.nan),
     )
-    return Backtest(predictions, ratings, preseason, model.ratings())
+    return Backtest(predictions, ratings, after, preseason)
 
 
-def _slice(results: Results, rows: slice) -> Results:
+def _pick(results: Results, rows: slice | np.ndarray) -> Results:
     return Results(
         results.home_points[rows],
         results.away_points[rows],
