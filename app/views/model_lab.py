@@ -5,7 +5,7 @@ import streamlit as st
 from backtests import load_backtests, load_season_forecasts
 
 from hoopothesis.evaluate import metrics, tuning
-from hoopothesis.evaluate.seasons import season_scores
+from hoopothesis.evaluate.seasons import RANGES, season_scores
 from hoopothesis.models import BASELINE, MODELS, PREFERRED
 
 PERIODS = {
@@ -169,7 +169,15 @@ st.caption(
 forecasts = load_season_forecasts(model_name)
 scores = season_scores(forecasts[forecasts["season"].between(first, last)])
 stages = {0.0: "Preseason", 0.25: "25% played", 0.5: "Halfway", 0.75: "75% played"}
-shares = ["held_50", "held_80", "held_95"]
+shares = [f"{kind}_{percent}" for percent in RANGES for kind in ("held", "expected")]
+range_columns = {
+    name: st.column_config.NumberColumn(label, format="%.0f%%")
+    for percent in RANGES
+    for name, label in (
+        (f"held_{percent}", f"In {percent}% range"),
+        (f"expected_{percent}", "Expected"),
+    )
+}
 st.dataframe(
     scores.assign(stage=scores["share_played"].map(stages), **100 * scores[shares]),
     hide_index=True,
@@ -177,17 +185,18 @@ st.dataframe(
     column_config={
         "stage": "Forecast made",
         "win_miss": st.column_config.NumberColumn("Average miss (wins)", format="%.1f"),
-        "held_50": st.column_config.NumberColumn("In 50% range", format="%.0f%%"),
-        "held_80": st.column_config.NumberColumn("In 80% range", format="%.0f%%"),
-        "held_95": st.column_config.NumberColumn("In 95% range", format="%.0f%%"),
+        **range_columns,
         "playoff_brier": st.column_config.NumberColumn("Playoff Brier", format="%.3f"),
         "guess_brier": st.column_config.NumberColumn("Guessing", format="%.3f"),
     },
 )
 with st.expander("Data and method"):
     st.markdown(
-        "If the ranges are honest, the real win total lands in the 80% range about 80% of the "
-        "time. Playoff Brier is the squared error of each team's playoff chance, and 'Guessing' "
+        "'In 80% range' is how often the real win total landed in the simulator's 80% range. "
+        "Compare it with 'Expected', the share of simulated seasons inside the same range. That is "
+        "more than 80%, because wins are whole numbers and the range can't be cut any finer. "
+        "Honest ranges match it.\n\n"
+        "Playoff Brier is the squared error of each team's playoff chance, and 'Guessing' "
         "gives every team the same chance. It starts in 2016, when teams stopped qualifying by "
         f"conference. This table rests on {int(scores['team_seasons'].iloc[0])} team-seasons, and "
         "teams in one season aren't independent, so small gaps mean little. Title odds can't be "

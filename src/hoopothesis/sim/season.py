@@ -99,15 +99,24 @@ class Simulation:
     def champions(self) -> np.ndarray:
         return self.reached == len(self.rounds) + 1
 
+    def win_range(self, share: float) -> tuple[np.ndarray, np.ndarray]:
+        """Each team's lowest and highest wins, leaving equal parts of the seasons outside.
+
+        Wins are whole numbers, so a range holds at least `share` of the seasons, often more.
+        """
+        tail = (1 - share) / 2
+        low, high = np.quantile(self.wins, [tail, 1 - tail], axis=0, method="nearest")
+        return low.astype(int), high.astype(int)
+
     def odds(self) -> pd.DataFrame:
-        """Chances for each team, best title odds first. Win ranges hold 80% of seasons."""
-        low, high = np.quantile(self.wins, [0.1, 0.9], axis=0, method="nearest")
+        """Chances for each team, best title odds first, with 80% win ranges."""
+        low, high = self.win_range(0.8)
         table = pd.DataFrame(
             {
                 "team": self.teams,
                 "wins": self.wins.mean(axis=0),
-                "wins_low": low.astype(int),
-                "wins_high": high.astype(int),
+                "wins_low": low,
+                "wins_high": high,
                 "top_seed": (self.place == 1).mean(axis=0),
             }
         )

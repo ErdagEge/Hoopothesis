@@ -192,7 +192,7 @@ ranges_side, places_side = st.columns(2, gap="large")
 with ranges_side:
     st.subheader("Wins")
     st.caption(
-        "Average, with the range that held 80% of simulated seasons"
+        "Average, with a range that held at least 80% of simulated seasons"
         + (". Diamonds are what really happened." if finished else "")
     )
     by_wins = odds.sort_values("wins", ascending=False)

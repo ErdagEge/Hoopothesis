@@ -10,6 +10,9 @@ from hoopothesis.sim import season_state, simulate
 # Shares of the regular season already played when each forecast is made.
 CHECKPOINTS = (0.0, 0.25, 0.5, 0.75)
 
+# Win ranges to check, in percent.
+RANGES = (50, 80, 95)
+
 
 def checkpoint_date(games: pd.DataFrame, share: float) -> pd.Timestamp:
     """The morning on which `share` of one season's regular-season games are over."""
@@ -28,9 +31,9 @@ def season_forecasts(
 ) -> pd.DataFrame:
     """One row per season, checkpoint and team, with the forecast and what really happened.
 
-    `wins_rank` says where the real win total fell among the simulated ones, from 0 to 1. Honest
-    forecasts spread these evenly. Playoff columns are empty before 2016, when teams qualified
-    by conference.
+    `low_80` and `high_80` are the ends of the 80% win range, as shown in the app. `inside_80` is
+    the share of simulated seasons it really holds. Playoff columns are empty before 2016, when
+    teams qualified by conference.
     """
     tables = []
     for season in range(first, last + 1):
@@ -46,7 +49,6 @@ def season_forecasts(
             ratings = backtest.ratings[date].subset(log.numbers(state.teams))
             result = simulate(state, ratings, rules, count=count, seed=season)
             wins = actual.wins[0]
-            below, equal = (result.wins < wins).mean(axis=0), (result.wins == wins).mean(axis=0)
             table = pd.DataFrame(
                 {
                     "season": season,
@@ -55,13 +57,17 @@ def season_forecasts(
                     "expected_wins": result.wins.mean(axis=0),
                     "wins_sd": result.wins.std(axis=0),
                     "wins": wins,
-                    "wins_rank": below + equal / 2,
                     "playoffs": np.nan,
                     "made_playoffs": np.nan,
                     "title": np.nan,
                     "won_title": np.nan,
                 }
             )
+            for percent in RANGES:
+                low, high = result.win_range(percent / 100)
+                inside = (result.wins >= low) & (result.wins <= high)
+                table[f"low_{percent}"], table[f"high_{percent}"] = low, high
+                table[f"inside_{percent}"] = inside.mean(axis=0)
             if rules is not None:
                 table["playoffs"] = (result.reached > 0).mean(axis=0)
                 table["made_playoffs"] = (actual.reached[0] > 0).astype(float)
@@ -72,13 +78,18 @@ def season_forecasts(
 
 
 def season_scores(forecasts: pd.DataFrame) -> pd.DataFrame:
-    """One row per checkpoint. `held_80` is how often an 80% win range held the real total.
+    """One row per checkpoint. `guess_brier` is the score from giving every team the same chance.
 
-    `guess_brier` is the playoff score from giving every team the same chance.
+    `held_80` is how often an 80% win range held the real total. Compare it with `expected_80`,
+    not with 80%: wins are whole numbers, so ranges hold more than their name says.
     """
     rows = []
     for share, table in forecasts.groupby("share_played"):
-        rank = table["wins_rank"]
+        ranges = {}
+        for percent in RANGES:
+            held = table["wins"].between(table[f"low_{percent}"], table[f"high_{percent}"])
+            ranges[f"held_{percent}"] = held.mean()
+            ranges[f"expected_{percent}"] = table[f"inside_{percent}"].mean()
         rated = table.dropna(subset=["playoffs"])
         teams = rated.groupby("season")["team"].transform("size")
         spots = rated.groupby("season")["made_playoffs"].transform("sum")
@@ -87,9 +98,7 @@ def season_scores(forecasts: pd.DataFrame) -> pd.DataFrame:
                 "share_played": share,
                 "team_seasons": len(table),
                 "win_miss": (table["wins"] - table["expected_wins"]).abs().mean(),
-                "held_50": rank.between(0.25, 0.75).mean(),
-                "held_80": rank.between(0.1, 0.9).mean(),
-                "held_95": rank.between(0.025, 0.975).mean(),
+                **ranges,
                 "playoff_brier": ((rated["playoffs"] - rated["made_playoffs"]) ** 2).mean(),
                 "guess_brier": ((spots / teams - rated["made_playoffs"]) ** 2).mean(),
             }

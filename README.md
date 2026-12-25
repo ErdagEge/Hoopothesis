@@ -69,9 +69,10 @@ worse, or decide games in advance, and see how the odds move.
 uv run hoopothesis simulate --season 2026 --as-of 2026-08-01
 ```
 
-Replaying past seasons shows how far to trust it. On 2010-2024, about 80% of real win totals fell
-inside the 80% range, as they should. On 2025-2026, the final check, 74% did. The
-[full results](docs/ARCHITECTURE.md#phase-4-results) cover playoff odds too.
+Replaying past seasons shows how far to trust it. On 2010-2024, the win ranges shown in the app
+held 85% of real totals, and honest ranges would have held 86%. On 2025-2026, the final check, they
+held 80% against an expected 85%. The [full results](docs/ARCHITECTURE.md#phase-4-results) explain
+the comparison and cover playoff odds too.
 
 ## Data
 

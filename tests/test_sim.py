@@ -14,7 +14,14 @@ from hoopothesis.evaluate.seasons import season_forecasts, season_scores
 from hoopothesis.league.playoffs import PlayoffFormat, Round, playoff_format
 from hoopothesis.league.standings import season_standings
 from hoopothesis.models import PREFERRED, Ratings
-from hoopothesis.sim import Adjustment, Scenario, season_state, simulate, simulation_error
+from hoopothesis.sim import (
+    Adjustment,
+    Scenario,
+    Simulation,
+    season_state,
+    simulate,
+    simulation_error,
+)
 
 from .conftest import simulated_tables
 
@@ -220,6 +227,23 @@ def test_simulation_error():
     assert simulation_error(0.2, 1000) == pytest.approx(estimates.std(), rel=0.05)
 
 
+def test_win_ranges_hold_at_least_their_share():
+    # 85% of seasons end on 10 wins and 15% on 11, so an 80% range has to include both.
+    wins = np.where(np.arange(1000) < 850, 10, 11)[:, None]
+    blank = np.zeros_like(wins)
+    result = Simulation(np.array(["a"]), (), wins, blank, blank)
+    low, high = result.win_range(0.8)
+    assert (low[0], high[0]) == (10, 11)
+    shown = result.odds().iloc[0]
+    assert (shown["wins_low"], shown["wins_high"]) == (10, 11)
+
+    many = np.random.default_rng(0).binomial(44, 0.5, (2001, 30))
+    result = Simulation(np.arange(30).astype(str), (), many, many, many)
+    for share in (0.5, 0.8, 0.95):
+        low, high = result.win_range(share)
+        assert (((many >= low) & (many <= high)).mean(axis=0) >= share).all()
+
+
 def test_season_scores_by_hand():
     forecasts = pd.DataFrame(
         {
@@ -228,14 +252,18 @@ def test_season_scores_by_hand():
             "team": list("abcd"),
             "expected_wins": [10.0, 12.0, 14.0, 16.0],
             "wins": [12, 12, 14, 12],
-            "wins_rank": [0.85, 0.5, 0.4, 0.02],
+            **{"low_50": [9, 11, 13, 15], "high_50": [11, 13, 15, 17], "inside_50": 0.6},
+            # The first total sits exactly on the end of its range, which counts as inside.
+            **{"low_80": [8, 10, 12, 14], "high_80": [12, 14, 16, 18], "inside_80": 0.85},
+            **{"low_95": [6, 8, 10, 11], "high_95": [14, 16, 18, 21], "inside_95": 0.96},
             "playoffs": [0.9, 0.5, 0.5, 0.1],
             "made_playoffs": [1.0, 1.0, 0.0, 0.0],
         }
     )
     row = season_scores(forecasts).iloc[0]
     assert row["win_miss"] == pytest.approx(1.5)
-    assert row[["held_50", "held_80", "held_95"]].tolist() == [0.5, 0.75, 0.75]
+    assert row[["held_50", "held_80", "held_95"]].tolist() == [0.5, 0.75, 1]
+    assert row[["expected_50", "expected_80", "expected_95"]].tolist() == [0.6, 0.85, 0.96]
     assert row["playoff_brier"] == pytest.approx(0.13)
     assert row["guess_brier"] == pytest.approx(0.25)
 
@@ -278,13 +306,12 @@ def test_ten_thousand_seasons_take_under_two_seconds(tables, replay):
 def test_season_forecasts_beat_guessing_and_sharpen_over_time(tables, replay):
     log, backtest = replay
     forecasts = season_forecasts(backtest, log, tables["games"], 2016, 2024, count=500)
-    # Teams that won more than expected rank high among their simulated win totals.
-    surprise = forecasts["wins"] - forecasts["expected_wins"]
-    assert np.corrcoef(surprise, forecasts["wins_rank"])[0, 1] > 0.8
+    assert (forecasts["inside_80"] >= 0.8).all()
+    assert forecasts["expected_wins"].between(forecasts["low_80"], forecasts["high_80"]).all()
     scores = season_scores(forecasts)
     assert (scores["playoff_brier"] < scores["guess_brier"]).all()
     assert scores["win_miss"].is_monotonic_decreasing
-    assert scores["held_80"].mean() == pytest.approx(0.8, abs=0.06)
+    assert scores["held_80"].mean() == pytest.approx(scores["expected_80"].mean(), abs=0.06)
 
 
 @pytest.mark.realdata

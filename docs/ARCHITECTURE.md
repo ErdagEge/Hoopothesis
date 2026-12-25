@@ -249,16 +249,18 @@ Brier score, where lower is better:
 
 These are for Efficiency. Each cell lists the four points in the season in that order.
 
-| Seasons | Team-seasons | Real wins inside the 80% range | Average miss (wins) | Playoff Brier | Same chance for every team |
-|---|---|---|---|---|---|
-| 2010-2021 (fitting) | 144 | 79, 81, 81, 82% | 4.1, 2.8, 2.0, 1.2 | 0.173, 0.086, 0.060, 0.045 | 0.222 |
-| 2022-2024 | 36 | 78, 83, 81, 78% | 5.1, 3.3, 1.8, 1.3 | 0.200, 0.174, 0.082, 0.099 | 0.222 |
-| 2025-2026 (final check) | 28 | 75, 79, 68, 75% | 6.0, 3.4, 2.9, 1.4 | 0.201, 0.064, 0.039, 0.009 | 0.243 |
+Range columns count how often the real win total fell inside the 80% range shown in the app. Wins are whole numbers, so that range holds more than 80% of simulated seasons. "Expected" is the share it really holds, which is what an honest range should match.
+
+| Seasons | Team-seasons | Real wins inside the 80% range | Expected | Average miss (wins) | Playoff Brier | Same chance for every team |
+|---|---|---|---|---|---|---|
+| 2010-2021 (fitting) | 144 | 81, 85, 85, 91% | 83, 85, 87, 90% | 4.1, 2.8, 2.0, 1.2 | 0.173, 0.086, 0.060, 0.045 | 0.222 |
+| 2022-2024 | 36 | 78, 83, 89, 86% | 83, 84, 86, 89% | 5.1, 3.3, 1.8, 1.3 | 0.200, 0.174, 0.082, 0.099 | 0.222 |
+| 2025-2026 (final check) | 28 | 82, 79, 75, 82% | 83, 83, 86, 88% | 6.0, 3.4, 2.9, 1.4 | 0.201, 0.064, 0.039, 0.009 | 0.243 |
 
 Playoff scores start in 2016, when teams stopped qualifying by conference.
 
-- **Ranges are honest on 2010-2024**, but those seasons were used to set or check the allowance.
-- **They were somewhat too narrow on 2025-2026**, holding 74% on average instead of 80%. With 28 team-seasons that could be chance. Margins were also more spread out than predicted in those seasons, so refit the noise and the allowance together before forecasting 2027.
+- **Ranges are honest on 2010-2024**, holding 85% on average against 86% expected. Those seasons were used to set or check the allowance.
+- **They were slightly too narrow on 2025-2026**, holding 80% on average against 85% expected. With 28 team-seasons that could be chance. Margins were also more spread out than predicted in those seasons, so refit the noise and the allowance together before forecasting 2027.
 - **Preseason playoff odds are only modestly better than guessing.** They improve quickly once games are played.
 
 ## 7. App pages
