@@ -36,7 +36,7 @@ def build(root: Path | None = None, as_of: date | None = None) -> dict[str, pd.D
 
     raw_games = pd.concat([table for table in schedules if len(table)], ignore_index=True)
     games = clean.build_games(raw_games)
-    validate.check_games(games, waiting=clean.called_off(raw_games, UPCOMING_SEASON))
+    validate.check_games(games, canceled=clean.canceled(raw_games, UPCOMING_SEASON))
     tables = {
         "games": games,
         "team_games": clean.build_team_games(games, pd.concat(boxes, ignore_index=True)),

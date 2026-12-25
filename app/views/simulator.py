@@ -48,9 +48,13 @@ ahead = np.flatnonzero(~state.played)
 fitted = backtest_for(season, model_name).ratings_on(season, as_of).home_advantage
 
 
+postponed = set(games.loc[games["status"] == "postponed", "game_id"])
+
+
 def game_label(index: int, winner: str, loser: str) -> str:
     day = pd.Timestamp(state.date[index])
-    return f"{names['name'][winner]} beat {names['name'][loser]}, {day:%b} {day.day}"
+    when = "postponed" if state.game_id[index] in postponed else f"{day:%b} {day.day}"
+    return f"{names['name'][winner]} beat {names['name'][loser]}, {when}"
 
 
 with st.expander("What if?"):

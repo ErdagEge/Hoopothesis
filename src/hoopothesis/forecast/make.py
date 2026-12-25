@@ -19,7 +19,9 @@ class Forecast:
 
     about: dict[str, Any]
     teams: pd.DataFrame  # one row per team, best title odds first
-    games: pd.DataFrame  # one row per game still to play, as if it were played today
+    # One row per game still to play, as if it were played today. A postponed game without a new
+    # date comes last, with no date.
+    games: pd.DataFrame
 
 
 def make_forecast(
@@ -54,6 +56,8 @@ def make_forecast(
     if as_of is not None:
         known &= games["date"] < as_of
     to_play = this_season[~known.loc[this_season.index]]
+    to_play = to_play.assign(date=to_play["date"].mask(to_play["status"] == "postponed"))
+    to_play = to_play.sort_values(["date", "game_id"])
     slate = Slate(
         log.numbers(to_play["home"].to_numpy(dtype=str)),
         log.numbers(to_play["away"].to_numpy(dtype=str)),

@@ -3,6 +3,7 @@
 import pandas as pd
 import pytest
 
+from hoopothesis.config import UPCOMING_SEASON
 from hoopothesis.data import clean
 
 from .conftest import COMETS, LYNX, MYSTICS, STORM, SUN, raw_box, raw_games
@@ -197,9 +198,32 @@ def test_playoff_games_without_teams_are_left_out():
     assert games["game_id"].tolist() == ["1"]
 
 
-def test_only_regular_season_games_of_one_season_count_as_called_off():
+def test_only_canceled_regular_season_games_shorten_a_season():
+    canceled = {"status_type_name": "STATUS_CANCELED", "status_type_completed": False}
+    postponed = {**canceled, "status_type_name": "STATUS_POSTPONED"}
+    raw = raw_games({}, postponed, canceled, {**canceled, "season_type": 3}, {"season": 2023})
+    assert clean.canceled(raw, 2024) == 1
+    assert clean.canceled(raw, 2023) == 0
+
+
+def test_a_postponed_game_is_kept_only_while_its_season_lacks_it():
     postponed = {"status_type_name": "STATUS_POSTPONED", "status_type_completed": False}
-    canceled = {**postponed, "status_type_name": "STATUS_CANCELED"}
-    raw = raw_games({}, postponed, canceled, {**postponed, "season_type": 3}, {"season": 2023})
-    assert clean.called_off(raw, 2024) == 2
-    assert clean.called_off(raw, 2023) == 0
+    this_season = {**postponed, "season": UPCOMING_SEASON, "game_date": "2027-06-01"}
+    following = {"season": UPCOMING_SEASON, "game_date": "2027-06-02"}
+    games = clean.build_games(
+        raw_games(postponed, this_season, {**this_season, "type_abbreviation": "CC"}, following)
+    )
+    assert games["status"].tolist() == ["postponed", "final"]
+    assert games["game_id"].tolist() == ["2", "4"]
+    # It wasn't played, so it isn't a game before the next one.
+    assert games["home_days_since_last"].isna().all()
+    assert games["home_win"].isna().tolist() == [True, False]
+
+
+def test_games_without_a_new_date_are_told_from_replaced_ones():
+    # a-b has a new date. The other two don't, so every team is one game short.
+    postponed = pd.DataFrame({"home": ["a", "a", "b"], "away": ["b", "c", "d"]}, index=[7, 8, 9])
+    short = pd.Series(1, index=list("abcd"))
+    assert clean.without_new_date(postponed, short) == [8, 9]
+    assert clean.without_new_date(postponed, short * 0) == []
+    assert clean.without_new_date(postponed, pd.Series([1, 0, 1, 0], list("abcd"))) == [8]

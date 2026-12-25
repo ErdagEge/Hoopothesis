@@ -11,10 +11,10 @@ def last_predictions(
     """The last prediction saved for each finished game, no later than the day it was played.
 
     `saved` maps the day of each forecast to its `games` table. Those tables leave out finished
-    games, so a prediction can't have been made after the result was known. The columns fit
-    `evaluate.metrics`.
+    games, so a prediction can't have been made after the result was known. Forfeits don't count,
+    as in the backtest. The columns fit `evaluate.metrics`.
     """
-    finished = games[games["home_win"].notna()]
+    finished = games[games["status"] == "final"]
     results = finished[["game_id", "season", "date"]].assign(
         margin=finished["home_margin"].astype(float), home_win=finished["home_win"].astype(float)
     )

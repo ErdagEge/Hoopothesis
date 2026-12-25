@@ -70,8 +70,12 @@ class Backtest:
 
 
 def prepare(games: pd.DataFrame, team_games: pd.DataFrame, teams: pd.DataFrame) -> GameLog:
-    """Arrange the clean tables. Forfeits are dropped: they say nothing about strength."""
-    games = games[games["status"] != "forfeit"].sort_values(["date", "game_id"])
+    """Arrange the clean tables.
+
+    Forfeits are dropped because they say nothing about strength, and postponed games because
+    they have no day yet.
+    """
+    games = games[games["status"].isin(["final", "scheduled"])].sort_values(["date", "game_id"])
     games = games.reset_index(drop=True)
     franchises = np.unique(teams["franchise_id"].to_numpy(dtype=str))
     home, away = (

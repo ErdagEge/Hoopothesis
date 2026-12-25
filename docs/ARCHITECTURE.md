@@ -61,7 +61,7 @@ ESPN's own files for 2026 were run through the same code as a rehearsal. The res
 
 | Table | One row per | Key contents |
 |---|---|---|
-| `games` | game | Eastern date, season, phase, both franchises, scores, neutral site, status |
+| `games` | game | Eastern date, season, phase, both franchises, scores, neutral site, status (final, forfeit, scheduled or postponed) |
 | `team_games` | team per game | margin, possessions, offensive and defensive efficiency, rest days, back-to-back |
 | `teams` | franchise per season | stable franchise ID, name, conference, debut flag |
 
@@ -98,7 +98,8 @@ Each one gets an explicit cleaning rule and a test.
 | One 2011 game (CHI at IND, June 4) appears twice | Remove duplicates by date, teams and score |
 | A 2018 forfeit (LV at WSH, Aug. 3) has a 0-0 score and no winner | Count as a Washington win; exclude from ratings |
 | 2020 was played at a single site but isn't flagged neutral | Override to neutral |
-| Postponed games stay in the file | Filter by status. During a season, the game count may be short by the number of games called off, and by no more |
+| Postponed games stay in the file after a new game is added for the new date | Drop the old one, unless both its teams still lack a game. Then it counts as still to be played, on the last day of the season. This matches both postponements since 2003 |
+| A canceled game makes the season shorter | The game count may be short by the number of canceled games, and by no more |
 | Playoff games are listed before their teams are known, with negative team IDs | Leave them out until both teams are set |
 | 2027 box scores and late schedule months don't exist yet | A missing file is allowed for those only; any other missing file is an error |
 | ESPN's schedule files change constantly because they include ticket prices | Ignore the ticket fields when deciding whether to keep a new snapshot |
@@ -288,7 +289,7 @@ Playoff scores start in 2016, when teams stopped qualifying by conference.
 
 **The forecast archive.** Each forecast is a dated folder, `forecasts/2027/<date>/`, with the settings, the team chances and the chances for every unplayed game. It is never replaced, and nothing is saved on a day when nothing changed. The files are plain text in Git, so the commit history shows when each one was published. A date only becomes independent evidence once the forecast is pushed.
 
-**The track record.** Each finished game is scored with the last forecast saved on or before its date, against the home-court baseline. Replaying 2026 mornings this way gives the same predictions as the backtest.
+**The track record.** Each finished game is scored with the last forecast saved on or before its date, against the home-court baseline. Forfeits don't count, as in the backtest. Replaying 2026 mornings this way gives the same predictions as the backtest.
 
 **Check for 2027.** The first forecast was saved on 2026-12-25, before the season's first game on 2027-05-07.
 

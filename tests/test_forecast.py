@@ -36,7 +36,7 @@ def predicted(**chances: float) -> pd.DataFrame:
 def played(**days: pd.Timestamp) -> pd.DataFrame:
     return pd.DataFrame(
         {"game_id": list(days), "season": 2027, "date": list(days.values()), "home_margin": 5}
-    ).assign(home_win=True)
+    ).assign(home_win=True, status="final")
 
 
 def test_the_last_prediction_before_each_game_counts():
@@ -52,9 +52,10 @@ def test_the_last_prediction_before_each_game_counts():
 
 
 def test_games_without_a_result_or_a_forecast_are_left_out():
-    games = played(a=TUESDAY, unseen=TUESDAY, later=WEDNESDAY)
+    games = played(a=TUESDAY, unseen=TUESDAY, later=WEDNESDAY, forfeited=TUESDAY)
+    games["status"] = ["final", "final", "scheduled", "forfeit"]
     games["home_win"] = games["home_win"].astype("boolean").where(games["game_id"] != "later")
-    table = last_predictions({MONDAY: predicted(a=0.6, later=0.6)}, games)
+    table = last_predictions({MONDAY: predicted(a=0.6, later=0.6, forfeited=0.6)}, games)
     assert table["game_id"].tolist() == ["a"]
     assert metrics.summary(table)["brier"] == pytest.approx(0.16)
     assert last_predictions({WEDNESDAY: predicted(a=0.6)}, games).empty

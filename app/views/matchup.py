@@ -20,7 +20,7 @@ season_box, date_box, model_box = st.columns([1, 2, 1], gap="large")
 season = season_box.selectbox("Season", range(UPCOMING_SEASON, FIRST_MODERN_RULES_SEASON - 1, -1))
 model_name = model_box.selectbox("Model", rated_models, index=rated_models.index(PREFERRED.name))
 games = load_tables()["games"].query("season == @season")
-if games["status"].eq("scheduled").all():
+if games["home_win"].isna().all():
     date = None
     date_box.markdown("**Preseason.** No games have been played yet.")
 else:

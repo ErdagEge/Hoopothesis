@@ -17,8 +17,8 @@ def expected_regular_games(season: int) -> int:
     return int(scheduled - row["games_missing_from_source"])
 
 
-def check_games(games: pd.DataFrame, waiting: int = 0) -> None:
-    """Stop if anything is wrong. `waiting` games of the upcoming season may lack a new date."""
+def check_games(games: pd.DataFrame, canceled: int = 0) -> None:
+    """Stop if anything is wrong. The upcoming season may be short by its canceled games."""
     problems = []
     if games["game_id"].duplicated().any():
         problems.append("duplicate game IDs")
@@ -34,7 +34,7 @@ def check_games(games: pd.DataFrame, waiting: int = 0) -> None:
     regular = games[games["phase"] == "regular"]
     for season, count in regular.groupby("season").size().items():
         expected = expected_regular_games(season)
-        may_miss = waiting if season == UPCOMING_SEASON else 0
+        may_miss = canceled if season == UPCOMING_SEASON else 0
         if not expected - may_miss <= count <= expected:
             problems.append(f"{season} has {count} regular-season games, expected {expected}")
 

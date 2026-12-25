@@ -105,7 +105,8 @@ st.markdown(
 1. **Draw a strength for every team** from what the model believes and how unsure it is. An extra
    {season_change_for(UPCOMING_SEASON)} points of doubt covers changes later in the season. The
    strengths stay the same for that whole simulated season.
-2. **Give every remaining game a margin** from the formula above, plus luck.
+2. **Give every remaining game a margin** from the formula above, plus luck. A postponed game
+   counts too, even before it has a new date.
 3. **Rank the teams** with the WNBA's tiebreakers: record against each other, record against teams
    at .500 or better, point difference against each other, then point difference overall.
 4. **Play the playoffs** game by game, with the real series lengths and home courts.
