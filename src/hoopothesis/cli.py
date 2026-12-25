@@ -91,11 +91,16 @@ def _save_forecast(season: int) -> None:
         print(f"Today's forecast is already saved in {archive.folder(root, season, today)}.")
         return
     forecast = make_forecast(**{name: store.load(name) for name in store.TABLES}, season=season)
-    tables = {"teams": forecast.teams, "games": forecast.games}
+    tables = forecast.tables
     if days:
         about, saved = archive.load(root, season, days[-1])
         about.pop("made_at")
-        if about == forecast.about and all(_same(saved[name], tables[name]) for name in tables):
+        same_files = saved.keys() == tables.keys()
+        if (
+            same_files
+            and about == forecast.about
+            and all(_same(saved[name], tables[name]) for name in tables)
+        ):
             print(f"Nothing has changed since the forecast of {days[-1]:%Y-%m-%d}.")
             return
     made_at = {"made_at": f"{now:%Y-%m-%dT%H:%M:%SZ}"}

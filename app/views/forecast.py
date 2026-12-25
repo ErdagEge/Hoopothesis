@@ -154,9 +154,9 @@ with st.expander("Data and method"):
         f"({parameters}). Team chances come from {about['simulated_seasons']:,} simulated seasons."
     )
     st.markdown(
-        "`uv run hoopothesis daily` saves at most one forecast a day, and none when nothing has "
-        "changed. A saved forecast is never replaced. The files are in the project's `forecasts` "
-        "folder, so its Git history shows when each one was published."
+        "A job on GitHub makes a forecast every morning and saves it if anything has changed. A "
+        "saved forecast is never replaced. The files are in the project's `forecasts` folder, so "
+        "its Git history shows when each one was published. Run `git pull` to get the latest."
     )
     st.markdown(
         "Game chances treat every game as if it were played on the day of the forecast. Only the "

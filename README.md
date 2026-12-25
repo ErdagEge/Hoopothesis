@@ -91,7 +91,13 @@ uv run hoopothesis daily
 
 This downloads the latest results, rebuilds the tables and saves a dated forecast in `forecasts/`.
 It saves at most one a day, and none when nothing has changed. Saved forecasts are never replaced.
-Commit and push them, so that the Git history proves they came before the games.
+
+You don't have to run it yourself. A [GitHub job](.github/workflows/daily-forecast.yml) does every
+morning, before the day's first game, and commits what it saves to `main`. That way the Git history
+proves the forecasts came before the games. Run `git pull` to see new ones in the app.
+
+The repository's Actions tab shows every run and has a button to start one by hand. To get an email
+when a run fails, turn on email for Actions in your GitHub notification settings.
 
 The forecast uses parameters refitted on 2010-2026. Past seasons keep the ones fitted on 2010-2021,
 so their scores stay a fair test.

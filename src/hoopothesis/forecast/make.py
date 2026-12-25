@@ -6,10 +6,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from hoopothesis.evaluate.backtest import prepare, walk_forward
+from hoopothesis.evaluate.backtest import GameLog, prepare, walk_forward
 from hoopothesis.forecast.settings import model_for, season_change_for
 from hoopothesis.league.playoffs import playoff_format
-from hoopothesis.models import PREFERRED, Slate
+from hoopothesis.models import PREFERRED, PlayerRatings, Slate
 from hoopothesis.sim import season_state, simulate
 
 
@@ -22,6 +22,14 @@ class Forecast:
     # One row per game still to play, as if it were played today. A postponed game without a new
     # date comes last, with no date.
     games: pd.DataFrame
+    # One row per player on a team, with what the model expects from them in the next game. ESPN
+    # only offers today's rosters, so this is the record of who was on each team.
+    players: pd.DataFrame
+
+    @property
+    def tables(self) -> dict[str, pd.DataFrame]:
+        """What gets saved, by file name."""
+        return {"teams": self.teams, "games": self.games, "players": self.players}
 
 
 def make_forecast(
@@ -96,4 +104,28 @@ def make_forecast(
         )
         .round(dict.fromkeys(("expected_margin", "spread", "home_win_probability"), 4))
         .reset_index(drop=True),
+        players=_player_table(ratings.players, log, player_games, rosters),
     )
+
+
+def _player_table(
+    expected: PlayerRatings | None, log: GameLog, player_games: pd.DataFrame, rosters: pd.DataFrame
+) -> pd.DataFrame:
+    """Every listed player, by team and expected minutes. Empty if the model ignores players."""
+    columns = ["team", "player_id", "name", "minutes", "value"]
+    if expected is None:
+        return pd.DataFrame(columns=columns)
+    known = pd.concat([player_games[["player_id", "name"]], rosters[["player_id", "name"]]])
+    names = known.drop_duplicates("player_id", keep="last").set_index("player_id")["name"]
+    ids = log.players[expected.player]
+    table = pd.DataFrame(
+        {
+            "team": log.franchises[expected.team],
+            "player_id": ids,
+            "name": names.reindex(ids).to_numpy(),
+            "minutes": expected.minutes.round(2),
+            "value": expected.value.round(2),
+        }
+    )
+    order = ["team", "minutes", "player_id"]
+    return table.sort_values(order, ascending=[True, False, True], ignore_index=True)

@@ -2,6 +2,7 @@
 
 Each forecast is a folder, `forecasts/<season>/<date>/`, with `about.json` and one CSV per table.
 They are plain text and live in the repository, so its history shows when each one was made.
+Forecasts from before 2026-12-26 have no `players.csv`.
 """
 
 import json

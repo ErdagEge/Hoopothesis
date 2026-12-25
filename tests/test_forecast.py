@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from hoopothesis import cli
 from hoopothesis.data import archive
 from hoopothesis.evaluate import metrics
 from hoopothesis.evaluate.backtest import prepare, walk_forward
@@ -154,3 +155,50 @@ def test_a_trade_before_the_season_changes_the_forecast(tables):
     assert change["aces"] < -2
     assert change.drop(["sun", "aces"]).abs().max() < 0.5
     assert after["wins"]["sun"] > before["wins"]["sun"] + 2
+
+
+@pytest.mark.realdata
+def test_a_forecast_records_every_player_it_counted_on(tables):
+    forecast = make_forecast(**tables, season=2027, count=50)
+    listed, rosters = forecast.players, tables["rosters"]
+    pairs = [
+        set(zip(table[team], table["player_id"], table["name"], strict=True))
+        for table, team in ((listed, "team"), (rosters, "franchise_id"))
+    ]
+    assert pairs[0] == pairs[1]
+    points = (listed["minutes"] / 40 * listed["value"]).groupby(listed["team"]).sum()
+    strength = forecast.teams.set_index("team")["strength"]
+    assert points.to_numpy() == pytest.approx(strength[points.index].to_numpy(), abs=0.06)
+
+
+@pytest.mark.realdata
+def test_signing_a_player_who_will_not_play_is_still_recorded(tables, tmp_path, monkeypatch):
+    """The odds stay the same, but the archive must show who was on the team."""
+    monkeypatch.setenv("HOOPOTHESIS_FORECASTS", str(tmp_path))
+    rosters = tables["rosters"]
+    monkeypatch.setattr(cli.store, "load", lambda name: {**tables, "rosters": rosters}[name])
+
+    def save_on(day: str) -> None:
+        monkeypatch.setattr(cli, "_now", lambda: pd.Timestamp(f"{day}T13:00:00Z"))
+        cli.main(["daily", "--no-download"])
+
+    save_on("2026-12-26")
+    save_on("2026-12-27")
+    # A thirteenth player or later never counts, and the last one listed is the least likely.
+    players = archive.load(tmp_path, 2027, pd.Timestamp("2026-12-26"))[1]["players"]
+    bench = players[players["minutes"] == 0].iloc[-1]
+    rosters = rosters[rosters["player_id"] != bench["player_id"]]
+    save_on("2026-12-28")
+    days = archive.saved_days(tmp_path, 2027)
+    assert [f"{day:%d}" for day in days] == ["26", "28"]
+    first, last = (archive.load(tmp_path, 2027, day)[1] for day in days)
+    pd.testing.assert_frame_equal(first["teams"], last["teams"])
+    assert len(last["players"]) == len(first["players"]) - 1
+
+    # The same numbers from other settings are a new forecast too.
+    about = archive.folder(tmp_path, 2027, days[-1]) / archive.ABOUT
+    about.write_text(
+        about.read_text().replace('"season_change_sd": 2.0', '"season_change_sd": 1.0')
+    )
+    save_on("2026-12-29")
+    assert len(archive.saved_days(tmp_path, 2027)) == 3
