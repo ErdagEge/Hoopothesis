@@ -1,5 +1,6 @@
 """Chart builders. They take finished numbers and never compute statistics."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import pandas as pd
@@ -250,15 +251,17 @@ def season_intervals(table: pd.DataFrame, value: str, unit: str) -> go.Figure:
     return figure
 
 
-def effects(table: pd.DataFrame, x_title: str) -> go.Figure:
+def effects(
+    table: pd.DataFrame, x_title: str, *, number: str = "+.1f", unit: str = " points"
+) -> go.Figure:
     """A few named estimates with their 95% confidence intervals."""
     c = ink()
-    figure = _figure(180, x_title)
+    figure = _figure(60 * len(table) + 60, x_title)
     figure.add_scatter(
         x=table["effect"],
         y=table["situation"],
         mode="markers+text",
-        text=[f"{v:+.1f}" for v in table["effect"]],
+        text=[format(v, number) for v in table["effect"]],
         textposition="top center",
         textfont={"color": c.text},
         marker={"color": c.blue, "size": 10},
@@ -271,13 +274,116 @@ def effects(table: pd.DataFrame, x_title: str) -> go.Figure:
         },
         customdata=table[["low", "high", "games"]],
         hovertemplate=(
-            "<b>%{x:+.1f} points</b> %{y}<br>95% interval %{customdata[0]:+.1f} to "
-            "%{customdata[1]:+.1f}<br>%{customdata[2]} games<extra></extra>"
+            f"<b>%{{x:{number}}}{unit}</b> %{{y}}<br>95% interval %{{customdata[0]:{number}}} to "
+            f"%{{customdata[1]:{number}}}<br>%{{customdata[2]}} games<extra></extra>"
         ),
     )
     _zero_line(figure, vertical=True)
+    figure.update_xaxes(rangemode="tozero")  # so that effects aren't exaggerated
+    if number.endswith("%"):
+        figure.update_xaxes(tickformat=number)
     # Reversed so the first row is on top, with headroom for its label.
     figure.update_yaxes(range=[len(table) - 0.5, -0.8], showgrid=False, tickfont={"color": c.text})
+    return figure
+
+
+def margin_curve(
+    margins: Sequence[float], density: Sequence[float], home: str, away: str, home_chance: float
+) -> go.Figure:
+    """The spread of likely results. Each side's area is that team's chance of winning."""
+    c = ink()
+    figure = _figure(300)
+    curve = pd.DataFrame({"margin": margins, "density": density})
+    for name, color, chance, rows, side in (
+        (away, c.orange, 1 - home_chance, curve["margin"] <= 0, 0.02),
+        (home, c.blue, home_chance, curve["margin"] >= 0, 0.98),
+    ):
+        part = curve[rows]
+        figure.add_scatter(
+            x=part["margin"],
+            y=part["density"],
+            mode="lines",
+            line={"color": color, "width": 2},
+            fill="tozeroy",
+            fillcolor=_faded(color),
+            customdata=[abs(m) for m in part["margin"]],
+            hovertemplate=f"{name} by %{{customdata:.0f}}<extra></extra>",
+        )
+        figure.add_annotation(
+            x=side,
+            y=0.95,
+            xref="paper",
+            yref="paper",
+            xanchor="left" if side < 0.5 else "right",
+            text=f"{name}<br><b>{chance:.0%}</b>",
+            align="left" if side < 0.5 else "right",
+            showarrow=False,
+            font={"color": c.text, "size": 16},
+        )
+    ticks = [-30, -20, -10, 0, 10, 20, 30]
+    labels = [f"{away if t < 0 else home}<br>by {abs(t)}" if t else "Even" for t in ticks]
+    figure.update_xaxes(tickvals=ticks, ticktext=labels, showgrid=False)
+    figure.update_yaxes(visible=False, rangemode="tozero")
+    _zero_line(figure, vertical=True)
+    return figure
+
+
+def _faded(color: str) -> str:
+    red, green, blue = (int(color[i : i + 2], 16) for i in (1, 3, 5))
+    return f"rgba({red},{green},{blue},0.25)"
+
+
+def calibration(table: pd.DataFrame) -> go.Figure:
+    """Predicted chance against how often it happened. Perfect predictions sit on the line."""
+    c = ink()
+    figure = _figure(420, "Predicted chance of a home win", "Actual home wins")
+    figure.add_scatter(
+        x=[0, 1],
+        y=[0, 1],
+        mode="lines",
+        line={"color": c.muted, "width": 1.5, "dash": "6px,4px"},
+        hoverinfo="skip",
+    )
+    figure.add_scatter(
+        x=table["predicted"],
+        y=table["actual"],
+        mode="markers",
+        marker={"color": c.blue, "size": 10},
+        error_y={
+            "array": table["high"] - table["actual"],
+            "arrayminus": table["actual"] - table["low"],
+            "color": c.blue,
+            "thickness": 2,
+            "width": 0,
+        },
+        customdata=table[["low", "high", "games"]],
+        hovertemplate=(
+            "<b>%{y:.0%} won</b> when given %{x:.0%}<br>95% interval %{customdata[0]:.0%} to "
+            "%{customdata[1]:.0%}<br>%{customdata[2]} games<extra></extra>"
+        ),
+    )
+    ticks = {"tickformat": ".0%", "dtick": 0.2, "range": [-0.03, 1.03]}
+    figure.update_xaxes(**ticks, showgrid=False)
+    figure.update_yaxes(**ticks)
+    return figure
+
+
+def season_comparison(seasons: pd.Series, lines: dict[str, pd.Series], unit: str) -> go.Figure:
+    """Two measures of the same kind by season: the one of interest first, then its reference."""
+    c = ink()
+    figure = _figure(320, y_title=unit)
+    for (name, values), color in zip(lines.items(), (c.blue, c.orange), strict=True):
+        figure.add_scatter(
+            x=seasons,
+            y=values,
+            name=name,
+            mode="lines+markers",
+            line={"color": color, "width": 2},
+            marker={"size": 8, "line": {"color": c.surface, "width": 2}},
+            hovertemplate="<b>%{y:.3f}</b><extra>" + name + "</extra>",
+        )
+    figure.update_layout(showlegend=True, hovermode="x unified")
+    _season_axis(figure, seasons)
     return figure
 
 

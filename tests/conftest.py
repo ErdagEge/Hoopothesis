@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -44,6 +45,47 @@ def raw_box(game_id: int, team_id: int, score: int, **overrides) -> dict:
         "total_turnovers": 13,
     }
     return {**row, **overrides}
+
+
+HOME_ADVANTAGE, NOISE = 3.0, 11.0  # points, in simulated leagues
+
+
+def simulated_tables(strengths: np.ndarray, rounds: int, seed: int = 0) -> dict:
+    """Tables for a league with known strengths, one row of `strengths` per season."""
+    rng = np.random.default_rng(seed)
+    seasons, count = strengths.shape
+    names = np.array([f"team{i:02}" for i in range(count)])
+    rows = []
+    for season in range(seasons):
+        date = pd.Timestamp(2010 + season, 5, 1)
+        for _ in range(rounds):
+            date += pd.Timedelta(days=1)
+            pairs = rng.permutation(count)[: count // 2 * 2].reshape(-1, 2)
+            for home, away in pairs:
+                edge = strengths[season, home] - strengths[season, away] + HOME_ADVANTAGE
+                margin = round(rng.normal(edge, NOISE)) or 1
+                rows.append((2010 + season, date, names[home], names[away], margin))
+    games = pd.DataFrame(rows, columns=["season", "date", "home", "away", "margin"])
+    away_score = 80 - games["margin"] // 2
+    games = games.assign(
+        game_id=[f"g{i:05}" for i in range(len(games))],
+        phase="regular",
+        status="final",
+        neutral=False,
+        home_score=away_score + games["margin"],
+        away_score=away_score,
+    ).drop(columns="margin")
+    teams = pd.DataFrame(
+        [(2010 + s, name, False) for s in range(seasons) for name in names],
+        columns=["season", "franchise_id", "is_debut_season"],
+    )
+    team_games = pd.DataFrame({"game_id": games["game_id"], "possessions": 80.0})
+    return {"games": games, "team_games": team_games, "teams": teams}
+
+
+def league(seasons: int = 1, count: int = 12, seed: int = 1) -> np.ndarray:
+    strengths = np.random.default_rng(seed).normal(0, 5, (seasons, count))
+    return strengths - strengths.mean(axis=1, keepdims=True)
 
 
 @pytest.fixture(scope="session")

@@ -4,7 +4,7 @@ The project is split into layers so new data, statistics and models can be added
 touching the rest. Each layer only knows about the ones before it.
 
 ```
-sources -> data -> analysis, models -> sim -> app
+sources -> data -> analysis, league, models -> evaluate, sim -> app
 ```
 
 `tests/test_architecture.py` enforces this. A new package under `src/hoopothesis/` fails the
@@ -48,13 +48,33 @@ file in `app/views/` automatically.
 
 ## Add a model
 
-Models arrive in phase 3 of the [build plan](ARCHITECTURE.md#8-build-plan), as a
-`hoopothesis.models` package. They will share one interface, described in
-[section 4](ARCHITECTURE.md#4-models). Every model expresses team strength in points above or
-below average, so any of them can feed the simulator and be compared in the same backtest.
+1. Subclass `Model` in `src/hoopothesis/models/` and write three methods:
 
-`games` already has what the first models need: results, home and neutral sites, rest days, and
-the 2027 schedule in the same format.
+   | Method | Job |
+   |---|---|
+   | `begin()` | Start a season from `self.prior` and `self.prior_variance` |
+   | `learn(slate, results)` | Take in one day's results |
+   | `estimate()` | Return strengths in points, and their covariance |
+
+   The base class handles carrying strengths over the winter, expansion teams and home
+   advantage. Parameters are dataclass fields.
+2. Add it to `MODELS` in `models/__init__.py`. The backtester, both app pages, and the leakage
+   and accuracy tests then include it. Add its formula to `FORMULAS` in
+   `app/views/model_lab.py`.
+3. Run `uv run hoopothesis tune` and copy the fitted values into the defaults.
+4. Compare it on 2022-2024 with `uv run hoopothesis evaluate`. Look at 2025-2026 only once it's
+   finished. Changing a model after seeing those seasons makes them useless as a check.
+
+## Change a league rule
+
+- **Playoff format:** add a `PlayoffFormat` in `src/hoopothesis/league/playoffs.py` and return it
+  from `playoff_format()` for the seasons that use it.
+- **Tiebreakers:** the steps are listed in order in `src/hoopothesis/league/standings.py`, in
+  `STEPS` and `_VALUES`. Change both together, and add a hand-written case to
+  `tests/test_standings.py` that fails without the new rule.
+
+`hoopothesis.league.replay` rebuilds each real postseason from the standings and stops with an
+error if the rules call for a series that was never played.
 
 ## Start a new season
 
@@ -62,3 +82,5 @@ the 2027 schedule in the same format.
 2. Update `reference/teams.csv` for new, renamed or relocated teams. A relocated team keeps its
    `franchise_id`. An expansion team gets a new one.
 3. Move the season constants in `config.py` forward.
+4. Check the [WNBA standings page](https://www.wnba.com/standings) for changes to the tiebreakers
+   or playoff format.

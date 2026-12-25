@@ -54,3 +54,34 @@ def test_every_franchise_has_a_history(tables):
     assert len(page.selectbox[0].options) == tables["teams"]["franchise_id"].nunique()
     for option in page.selectbox[0].options:
         assert not page.selectbox[0].set_value(option).run().exception
+
+
+@pytest.mark.realdata
+def test_standings_for_every_season(tables):
+    page = open_page("standings.py")
+    for season in page.selectbox[0].options:
+        page = page.selectbox[0].set_value(int(season)).run()
+        assert not page.exception
+
+
+@pytest.mark.realdata
+@pytest.mark.parametrize("season", [2027, 2026, 2020, 2006])
+def test_matchup_probabilities_add_up(tables, season):
+    page = open_page("matchup.py")
+    page.selectbox[0].set_value(season).run()
+    assert not page.exception
+    home, away = (int(tile.value.rstrip("%")) for tile in page.metric[:2])
+    assert home + away in (99, 100, 101)  # rounding
+    page.toggle[0].set_value(True).run()
+    assert not page.exception
+    assert int(page.metric[0].value.rstrip("%")) <= home
+
+
+@pytest.mark.realdata
+def test_model_lab_for_every_model_and_period(tables):
+    page = open_page("model_lab.py")
+    reference, closer = page.selectbox
+    for name in reference.options:
+        page = page.selectbox[0].set_value(name).run()
+        page = page.selectbox[1].set_value(name).run()
+        assert not page.exception

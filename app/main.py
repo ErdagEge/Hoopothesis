@@ -8,8 +8,11 @@ from tables import load_tables
 # To add a page, write app/views/<name>.py and list it here.
 PAGES = [
     st.Page("views/teams.py", title="Team ratings", default=True),
+    st.Page("views/matchup.py", title="Matchup"),
+    st.Page("views/standings.py", title="Standings and playoffs"),
     st.Page("views/franchises.py", title="Franchise history"),
     st.Page("views/trends.py", title="League trends"),
+    st.Page("views/model_lab.py", title="Model lab"),
 ]
 
 st.set_page_config(page_title="Hoopothesis", layout="wide")
