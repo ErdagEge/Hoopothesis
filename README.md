@@ -2,12 +2,14 @@
 
 WNBA data analysis, win probability models and playoff simulation, with the math in front.
 
+**[Open the app](https://hoopothesis.streamlit.app)**
+
 ![Team ratings page](docs/team-ratings.jpg)
 
-**Status:** everything in the first version is working, from the data pipeline to the 2027 forecast,
-and teams are now rated through their players. The first forecast was saved on December 25, 2026,
-more than four months before the season. The [build plan](docs/ARCHITECTURE.md#8-build-plan) lists
-what could come next.
+**Status:** everything in the first version is working and online, from the data pipeline to the
+2027 forecast, and teams are now rated through their players. The first forecast was saved on
+December 25, 2026, more than four months before the season. The
+[build plan](docs/ARCHITECTURE.md#8-build-plan) lists what could come next.
 
 ## Get started
 
@@ -108,27 +110,19 @@ Before the season, the forecast uses ESPN's current rosters, so signings and tra
 next forecast after ESPN lists them. Until rosters settle, expect it to be no better than a forecast
 from last year's results: that is how it did when past seasons were replayed with old rosters.
 
-## Put the app online
+## The online app
 
-The repository is ready for [Streamlit Community Cloud](https://streamlit.io/cloud), which is free
-and can host one app from a private repository. You need to do this part yourself, because it
-involves signing in and granting access:
+[hoopothesis.streamlit.app](https://hoopothesis.streamlit.app) runs on Streamlit Community Cloud,
+which is free. Every push to `main` updates it, including the daily one. After changes to the code
+in `src/`, restart it with "Reboot" in its "Manage app" menu. It goes to sleep after 12 hours
+without visitors, and the next visitor wakes it up.
 
-1. Sign in at [share.streamlit.io](https://share.streamlit.io) with your GitHub account.
-2. While this repository is private, open Settings, then Linked accounts, and connect under "Source
-   control". Streamlit then gets GitHub's `repo` permission, which covers **all your private
-   repositories**, not only this one. Making this repository public avoids that step.
-3. Choose "Create app", then this repository, the branch `main` and the file `app/main.py`. Pick a
-   web address. Under "Advanced settings", keep Python 3.12. No secrets are needed.
-4. An app from a private repository starts out private. To let anyone open it, change who can view
-   it under "Share".
+It never downloads anything from the data sources. It reads the tables in `published/`, which the
+daily job keeps up to date. On your computer, the tables you built yourself come first.
 
-Every push to `main` updates the app, including the daily one. After changes to the code in `src/`,
-restart it with "Reboot" in its "Manage app" menu. The app goes to sleep after 12 hours without
-visitors, and the next visitor wakes it up.
-
-An online copy never downloads anything from the data sources. It reads the tables in `published/`,
-which the daily job keeps up to date. On your computer, the tables you built yourself come first.
+To run a copy of your own, create an app at [share.streamlit.io](https://share.streamlit.io) from
+your repository, with the branch `main`, the file `app/main.py` and Python 3.12. It needs no
+secrets.
 
 ## Data
 
