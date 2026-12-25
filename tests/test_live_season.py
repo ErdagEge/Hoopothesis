@@ -9,11 +9,19 @@ import pytest
 
 from hoopothesis import cli
 from hoopothesis.config import UPCOMING_SEASON, data_dir
-from hoopothesis.data import archive, store, validate
+from hoopothesis.data import archive, clean, store, validate
 from hoopothesis.data.download import latest_files
-from hoopothesis.data.sources import SCHEDULES, TEAM_BOXES, UPCOMING_SCHEDULE
-from hoopothesis.evaluate.backtest import prepare
-from hoopothesis.forecast import make_forecast
+from hoopothesis.data.sources import (
+    PLAYER_BOXES,
+    ROSTERS,
+    SCHEDULES,
+    TEAM_BOXES,
+    UPCOMING_SCHEDULE,
+)
+from hoopothesis.data.teams import team_seasons
+from hoopothesis.evaluate.backtest import prepare, walk_forward
+from hoopothesis.forecast import make_forecast, model_for
+from hoopothesis.models import PREFERRED
 from hoopothesis.sim import season_state
 
 from .test_app import VIEWS, open_page
@@ -51,8 +59,13 @@ def midseason(tmp_path_factory, tables):
     """A data folder in which games before today are over, and so is one of today's."""
     root, real = tmp_path_factory.mktemp("live"), data_dir().resolve() / "raw"
     (root / "raw").mkdir()
-    for dataset in (SCHEDULES, TEAM_BOXES):
+    for dataset in (SCHEDULES, TEAM_BOXES, ROSTERS):
         (root / "raw" / dataset.name).symlink_to(real / dataset.name)
+    boxes = root / "raw" / PLAYER_BOXES.name
+    boxes.mkdir()
+    for folder in (real / PLAYER_BOXES.name).iterdir():
+        if folder.name != str(UPCOMING_SEASON):
+            (boxes / folder.name).symlink_to(folder)
     rng = np.random.default_rng(0)
     today = []
     for path in latest_files(real, UPCOMING_SCHEDULE, date(2027, 4, 1)):
@@ -82,8 +95,39 @@ def midseason(tmp_path_factory, tables):
         target.parent.mkdir(parents=True)
         target.write_text(json.dumps(payload))
     assert len(today) > 1
+    # Results come from ESPN and can be a few days ahead of the box scores, which start later too.
+    tables = store.build(root)
+    target = boxes / str(UPCOMING_SEASON) / f"{TODAY:%Y-%m-%d}.parquet"
+    target.parent.mkdir()
+    player_boxes(tables, TODAY - pd.Timedelta(days=3)).to_parquet(target)
     store.build(root)
     return root
+
+
+def player_boxes(tables: dict[str, pd.DataFrame], before: pd.Timestamp) -> pd.DataFrame:
+    """Raw box scores in which everyone on today's rosters plays the same, except one player.
+
+    Napheesa Collier leaves the Lynx after their first ten games.
+    """
+    games = tables["games"].query("season == @UPCOMING_SEASON and status == 'final'")
+    games = games[games["date"] < before]
+    sides = [games.assign(franchise_id=games[side]) for side in ("home", "away")]
+    listed = pd.concat(sides).sort_values("date")[["game_id", "franchise_id"]]
+    listed["game_number"] = listed.groupby("franchise_id").cumcount()
+    listed = listed.merge(tables["rosters"], on="franchise_id")
+    left = listed["name"].eq("Napheesa Collier") & listed["game_number"].ge(10)
+    listed = listed[~left]
+    teams = team_seasons().query("season == @UPCOMING_SEASON").set_index("franchise_id")
+    raw = pd.DataFrame(0, index=listed.index, columns=clean.RAW_PLAYER_COLUMNS)
+    size = listed.groupby(["game_id", "franchise_id"])["player_id"].transform("size")
+    return raw.assign(
+        game_id=listed["game_id"].astype(int),
+        team_id=listed["franchise_id"].map(teams["source_id"]).astype(int),
+        athlete_id=listed["player_id"],
+        athlete_display_name=listed["name"],
+        minutes=200 / size,
+        points=8,
+    ).reset_index(drop=True)
 
 
 @pytest.fixture
@@ -110,6 +154,32 @@ def test_a_postponed_game_counts_once_and_undecided_ones_not_at_all(midseason):
     assert set(per_team) == {50}
     with pytest.raises(validate.DataError, match="374 regular-season games, expected 375"):
         validate.check_games(games[games["status"] != "postponed"])
+
+
+def test_late_box_scores_do_not_stop_a_forecast(midseason):
+    tables = {name: store.load(name, midseason) for name in store.TABLES}
+    final = tables["games"].query("season == @UPCOMING_SEASON and status == 'final'")
+    boxes = tables["player_games"]
+    assert 0 < (~final["game_id"].isin(boxes["game_id"])).sum() < len(final) / 2
+    made = [
+        make_forecast(**{**tables, "player_games": b}, season=UPCOMING_SEASON, count=200)
+        for b in (boxes, boxes[boxes["season"] < UPCOMING_SEASON])
+    ]
+    assert [f.about["games_played"] for f in made] == [made[0].about["games_played"]] * 2
+    # Teams that have started aren't given the extra doubt of the winter.
+    assert made[1].teams["strength_sd"].max() < model_for(UPCOMING_SEASON, PREFERRED.name).roster_sd
+
+
+def test_a_player_who_left_no_longer_counts(midseason):
+    tables = {name: store.load(name, midseason) for name in store.TABLES}
+    log = prepare(**tables)
+    backtest = walk_forward(model_for(UPCOMING_SEASON, PREFERRED.name), log)
+    boxes = tables["player_games"].query("season == @UPCOMING_SEASON")
+    collier = tables["rosters"].set_index("name").at["Napheesa Collier", "player_id"]
+    number = log.players.searchsorted(collier)
+    last = boxes.loc[boxes["player_id"] == collier, "date"].max()
+    assert number in backtest.ratings_on(UPCOMING_SEASON, last).players.player
+    assert number not in backtest.ratings_on(UPCOMING_SEASON, None).players.player
 
 
 def test_a_forecast_plays_the_postponed_game(midseason):

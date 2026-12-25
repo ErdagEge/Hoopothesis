@@ -1,11 +1,11 @@
 """Walk-forward backtesting: predict each day's games, then reveal their results."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
 
-from hoopothesis.models import Model, Ratings, Results, Slate
+from hoopothesis.models import Lineups, Model, Ratings, Results, Rosters, Slate
 
 
 @dataclass(frozen=True)
@@ -26,6 +26,8 @@ class GameLog:
     days: list[Day]
     active: dict[int, np.ndarray]
     debuts: dict[int, np.ndarray]
+    players: np.ndarray  # a player's number is its position here
+    rosters: dict[int, Rosters]
 
     def numbers(self, franchise_ids: np.ndarray) -> np.ndarray:
         """Each franchise's position in the ratings."""
@@ -43,10 +45,35 @@ class GameLog:
         """The same log without a season and everything after it."""
         days = [day for day in self.days if day.season < season]
         end = days[-1].rows.stop
-        results = _pick(self.results, slice(0, end))
-        return GameLog(
-            self.franchises, self.games.iloc[:end], results, days, self.active, self.debuts
-        )
+        results = self.results.pick(slice(0, end))
+        return replace(self, games=self.games.iloc[:end], results=results, days=days)
+
+    def with_last_rosters(self) -> "GameLog":
+        """The same log, starting each season with last season's final rosters.
+
+        That is what a forecast made in the winter has to work with.
+        """
+        rosters, latest = {}, None
+        lineups = self.results.lineups
+        for season in self.active:
+            opening = self.rosters.get(season)
+            if opening is None:
+                continue
+            if latest is not None:
+                known = latest[:, :1] >= 0
+                players = np.where(known, latest, opening.players)
+                rosters[season] = Rosters(players, np.zeros(len(players), dtype=bool))
+            else:
+                rosters[season] = opening
+            latest = opening.players.copy()
+            for day in self.days:
+                if day.season == season:
+                    for side, teams in enumerate((day.slate.home, day.slate.away)):
+                        listed = lineups.player[day.rows, side]
+                        some = listed[:, 0] >= 0
+                        latest[teams[some]] = -1
+                        latest[teams[some], : listed.shape[1]] = listed[some]
+        return replace(self, rosters=rosters)
 
 
 @dataclass(frozen=True)
@@ -69,7 +96,13 @@ class Backtest:
         return self.after[season]
 
 
-def prepare(games: pd.DataFrame, team_games: pd.DataFrame, teams: pd.DataFrame) -> GameLog:
+def prepare(
+    games: pd.DataFrame,
+    team_games: pd.DataFrame,
+    teams: pd.DataFrame,
+    player_games: pd.DataFrame,
+    rosters: pd.DataFrame,
+) -> GameLog:
     """Arrange the clean tables.
 
     Forfeits are dropped because they say nothing about strength, and postponed games because
@@ -81,12 +114,14 @@ def prepare(games: pd.DataFrame, team_games: pd.DataFrame, teams: pd.DataFrame) 
     home, away = (
         np.searchsorted(franchises, games[side].to_numpy(dtype=str)) for side in ("home", "away")
     )
+    players = np.unique(np.append(player_games["player_id"], rosters["player_id"]).astype(int))
     possessions = games["game_id"].map(team_games.groupby("game_id")["possessions"].mean())
     results = Results(
         home_points=games["home_score"].to_numpy(dtype=float, na_value=np.nan),
         away_points=games["away_score"].to_numpy(dtype=float, na_value=np.nan),
         possessions=possessions.to_numpy(dtype=float),
         regular_season=games["phase"].eq("regular").to_numpy(),
+        lineups=_lineups(games, player_games, players),
     )
     home_court = (~games["neutral"]).to_numpy(dtype=float)
     days = []
@@ -106,7 +141,68 @@ def prepare(games: pd.DataFrame, team_games: pd.DataFrame, teams: pd.DataFrame) 
         days,
         active={int(s): flags(t) for s, t in by_season.items()},
         debuts={int(s): flags(t[t["is_debut_season"]]) for s, t in by_season.items()},
+        players=players,
+        rosters=_rosters(games, home, away, results.lineups, franchises, players, rosters),
     )
+
+
+def _lineups(games: pd.DataFrame, player_games: pd.DataFrame, players: np.ndarray) -> Lineups:
+    row = pd.Series(np.arange(len(games)), index=games["game_id"])
+    listed = player_games.assign(game=player_games["game_id"].map(row)).dropna(subset=["game"])
+    game = listed["game"].to_numpy(dtype=int)
+    side = (
+        listed["franchise_id"].to_numpy(dtype=str) != games["home"].to_numpy(dtype=str)[game]
+    ) * 1
+    place = listed.groupby(["game", side]).cumcount().to_numpy(dtype=int)
+    shape = (len(games), 2, int(place.max(initial=0)) + 1)
+    player, minutes, production = np.full(shape, -1), np.zeros(shape), np.zeros(shape)
+    player[game, side, place] = np.searchsorted(players, listed["player_id"].to_numpy(dtype=int))
+    minutes[game, side, place] = listed["minutes"]
+    production[game, side, place] = listed["production"]
+    return Lineups(player, minutes, production)
+
+
+def _rosters(
+    games: pd.DataFrame,
+    home: np.ndarray,
+    away: np.ndarray,
+    lineups: Lineups,
+    franchises: np.ndarray,
+    players: np.ndarray,
+    current: pd.DataFrame,
+) -> dict[int, Rosters]:
+    """Who was on each team before its first game of a season, as far as anyone could know.
+
+    That is the list for the team's first game, which it announces in advance. If that list is
+    missing, a later one would give away the future, so the team's last known players are used
+    instead: those in `current`, or the ones from its last game of an earlier season.
+    """
+    width = lineups.player.shape[2]
+    places = max(width, *current.groupby("franchise_id").size(), 1)
+    latest = np.full((len(franchises), places), -1)
+    by_season = {}
+    for season in games["season"].unique():
+        opening = latest.copy()
+        this_season = games["season"].eq(season)
+        started = this_season & games["status"].eq("final")
+        settled = np.zeros(len(franchises), dtype=bool)
+        for team, group in current[current["season"] == season].groupby("franchise_id"):
+            number = np.searchsorted(franchises, str(team))
+            ids = np.searchsorted(players, group["player_id"].to_numpy(dtype=int))
+            opening[number] = -1
+            opening[number, : len(ids)] = ids
+            settled[number] = number in home[started] or number in away[started]
+        seen = set()
+        for row in np.flatnonzero(this_season):
+            for team, listed in zip((home[row], away[row]), lineups.player[row], strict=True):
+                if listed[0] >= 0:
+                    latest[team] = -1
+                    latest[team, :width] = listed
+                    if team not in seen:
+                        opening[team], settled[team] = latest[team], True
+                seen.add(team)
+        by_season[int(season)] = Rosters(opening, settled)
+    return by_season
 
 
 def walk_forward(model: Model, log: GameLog) -> Backtest:
@@ -115,13 +211,13 @@ def walk_forward(model: Model, log: GameLog) -> Backtest:
     ratings, preseason, after = {}, {}, {}
     played = ~np.isnan(log.results.home_points)
     season = None
-    model.reset(len(log.franchises))
+    model.reset(len(log.franchises), len(log.players))
     for day in log.days:
         if day.season != season:
             if season is not None:
                 after[season] = model.ratings()
             season = day.season
-            model.start_season(log.active[season], log.debuts[season])
+            model.start_season(log.active[season], log.debuts[season], log.rosters[season])
             preseason[season] = model.ratings()
         today = ratings[day.date] = model.ratings()
         margin[day.rows] = today.expected_margin(day.slate)
@@ -131,7 +227,7 @@ def walk_forward(model: Model, log: GameLog) -> Backtest:
         done = played[day.rows]
         if done.any():
             finished = np.arange(day.rows.start, day.rows.stop)[done]
-            model.update(day.slate.only(done), _pick(log.results, finished))
+            model.update(day.slate.only(done), log.results.pick(finished))
 
     after[season] = model.ratings()
     columns = ["game_id", "season", "date", "phase", "home", "away", "neutral"]
@@ -143,12 +239,3 @@ def walk_forward(model: Model, log: GameLog) -> Backtest:
         home_win=np.where(played, log.results.margin > 0, np.nan),
     )
     return Backtest(predictions, ratings, after, preseason)
-
-
-def _pick(results: Results, rows: slice | np.ndarray) -> Results:
-    return Results(
-        results.home_points[rows],
-        results.away_points[rows],
-        results.possessions[rows],
-        results.regular_season[rows],
-    )

@@ -1,6 +1,6 @@
 # Hoopothesis: Architecture and Build Plan
 
-Status: phases 1 (data and league explorer), 2 (league rules), 3 (models and evaluation), 4 (simulator) and 5 (2027 forecast) are built. Phase 6 is a list of possible extensions.
+Status: phases 1 (data and league explorer), 2 (league rules), 3 (models and evaluation), 4 (simulator) and 5 (2027 forecast) are built. Phase 6 is a list of extensions, and the first one, player-based strength, is built.
 
 ## 1. Scope
 
@@ -9,7 +9,7 @@ Status: phases 1 (data and league explorer), 2 (league rules), 3 (models and eva
 | Audience | Portfolio piece, run locally first |
 | Seasons | Replay 2026 to check results, then forecast 2027 |
 | Refresh | Daily at most; no live in-game model at first |
-| Model depth | Team-level first; player-based strength later |
+| Model depth | Team-level first, then player-based strength |
 | Betting odds | Not included |
 | Explanations | Formulas shown and explained in the app |
 | Interface | Streamlit on top of a standalone Python package |
@@ -40,7 +40,7 @@ Dependencies run one way:
 
 `tests/test_architecture.py` enforces this, so swapping Streamlit for FastAPI later only replaces `app/`.
 
-**Tools:** uv, pandas, NumPy, SciPy, Parquet, Plotly, Streamlit, pytest. The clean tables are small enough (about 11,500 rows at most) that pandas alone is fast; DuckDB can query the same files if play-by-play data is added later.
+**Tools:** uv, pandas, NumPy, SciPy, Parquet, Plotly, Streamlit, pytest. The clean tables are small enough (about 130,000 rows at most) that pandas alone is fast; DuckDB can query the same files if play-by-play data is added later.
 
 ## 3. Data
 
@@ -48,12 +48,13 @@ Dependencies run one way:
 
 | Need | Source |
 |---|---|
-| Games and team box scores, 2003 onward | `sportsdataverse/wehoop-wnba-data` Parquet files |
+| Games, team box scores and player box scores, 2003 onward | `sportsdataverse/wehoop-wnba-data` Parquet files |
 | 2027 schedule | ESPN scoreboard endpoint, one request per month (`dates=202705`) |
+| Current rosters | ESPN roster endpoint, one request per team |
 
-The 2027 schedule was checked: 375 games, 25 home and 25 away for every team. The ESPN endpoint is undocumented, so each response is saved and the app always reads the local copy.
+The 2027 schedule was checked: 375 games, 25 home and 25 away for every team. The ESPN endpoints are undocumented, so each response is saved and the app always reads the local copy. ESPN only offers today's rosters, so the tables can't be rebuilt as of a day before 2026-12-25, when the first ones were saved.
 
-**During the season**, `hoopothesis daily` downloads the schedule and results again, rebuilds the tables and saves a forecast. If a download or a check fails, it stops and keeps the last good tables.
+**During the season**, `hoopothesis daily` downloads the schedule and results again, rebuilds the tables and saves a forecast. If a download or a check fails, it stops and keeps the last good tables. Box scores can arrive days after a result, and a forecast doesn't wait for them.
 
 ESPN's own files for 2026 were run through the same code as a rehearsal. The result matched the wehoop tables exactly: 354 games, with no difference in any column.
 
@@ -64,6 +65,8 @@ ESPN's own files for 2026 were run through the same code as a rehearsal. The res
 | `games` | game | Eastern date, season, phase, both franchises, scores, neutral site, status (final, forfeit, scheduled or postponed) |
 | `team_games` | team per game | margin, possessions, offensive and defensive efficiency, rest days, back-to-back |
 | `teams` | franchise per season | stable franchise ID, name, conference, debut flag |
+| `player_games` | player listed for a completed game | minutes, and box-score production in points. Players who sat out are included, with zero minutes |
+| `rosters` | player on an upcoming-season team | franchise, player ID and name, from ESPN today |
 
 Possessions use the Basketball-Reference formula:
 
@@ -105,6 +108,11 @@ Each one gets an explicit cleaning rule and a test.
 | ESPN's schedule files change constantly because they include ticket prices | Ignore the ticket fields when deciding whether to keep a new snapshot |
 | Some box scores cover only part of a game, and one is all zeros | Use a box score only if its made shots add up to the final score. Coverage is 73%, 88% and 92% in 2003-2005 and at least 94% after |
 | Three box scores have negative team turnovers | Use the player total instead |
+| Player minutes are missing for 25%, 12% and 5% of games in 2003-2005, and for 6% at most after | Judge those games by the players who were expected to play. From 2009 on, the build stops if more than 2% of a finished season's games lack them |
+| Player minutes add up to about 190 per team instead of 200 until 2008 | Use each player's share of the team's minutes |
+| A team's first box score of a season can be missing (all of 2003 and one team in 2004) | Never use a later list instead, because that would reveal who joined or left. Use the last known players, with extra doubt |
+| A player can be listed twice in one box score | Keep the row with more minutes |
+| The order of a player list could reveal who played most | Sort by player ID, never by minutes. A test shuffles the lists and expects the same predictions |
 | 2003-2005 used 20-minute halves and a 30-second shot clock | Pace and efficiency models start in 2006; score-only models start in 2003 |
 
 ## 4. Models
@@ -116,9 +124,9 @@ Every model expresses strength as **points relative to an average team**. That g
 A model walks through history one day at a time:
 
 ```
-start_season(teams, debuts)  carry strengths over the winter and place new teams
-ratings()                    strengths, their covariance, home advantage and game noise
-update(slate, results)       learn from one day's results
+start_season(teams, debuts, rosters)  carry strengths over the winter and place new teams
+ratings()                             strengths, their covariance, home advantage and game noise
+update(slate, results)                learn from one day's results, and from who played
 ```
 
 The backtester asks for `ratings()`, predicts the day's games, and only then calls `update()`. A model never holds a result it shouldn't know. `Ratings` turns strengths into margins and probabilities, breaks a single matchup into its parts, and samples plausible sets of strengths for the simulator.
@@ -143,11 +151,34 @@ Sigma combines game-to-game noise (SD 11.7 points) with uncertainty about the te
 
 Pythagorean and Bradley-Terry don't naturally produce margins, so their conversion is an approximation. They serve mainly as interpretable benchmarks.
 
+### Players model
+
+This is the default since phase 6. A team is as strong as the players it is expected to use:
+
+```
+strength(team) = 5 * sum over players of (share of the team's minutes) * value
+```
+
+| Part | How it works |
+|---|---|
+| A player's value | Points per 40 minutes against an average player. After a season, each team's strength is shared out among its players. Box scores decide who did more, and the values add up to what the team achieved |
+| Box-score weights | Those of [Box Plus/Minus 2.0](https://www.basketball-reference.com/about/bpm2.html), halfway between its values for guards and centers. They were made for the NBA and are used as published |
+| Across seasons | A weighted average in which older seasons count less, plus 100 minutes at a newcomer's level. Values follow players to new teams |
+| Newcomers | All start at the same value, 2 points per 40 minutes below average |
+| Expected minutes | A recent average in which newer games count more. The usual minutes from earlier seasons count as one game, and first-year players start at 11 minutes, their average |
+| Who is on the team | The players listed for the last game. Before a season's first game, those listed for that game, which teams announce in advance. If that list is missing, or the season hasn't started, the last known players: ESPN's current rosters for the upcoming season, last season's final list for earlier ones |
+| Learning from results | The same regression as Efficiency, with players in place of teams. Each game is judged by who really played, and for how long |
+| Doubt | Follows from the doubt about each player. Until a team's season starts there is extra doubt, because its roster can still change |
+
+At most 12 players count for a team. If they aren't expected to fill 200 minutes, newcomers are assumed to play the rest, so a half-signed winter roster isn't mistaken for a full one.
+
+The other models don't see any of this, and nothing about them changed.
+
 ### Shared assumptions
 
 - **Home advantage** is the average regular-season home margin, with a three-season half-life. Predictions barely change for half-lives from 1 to 15 seasons. It fell from about 3-4 points in most 2000s seasons to 1.5 +/- 0.4 across 2021-26.
-- **Preseason strength** is last season's rating pulled toward average. The fitted models keep about half.
-- **Expansion teams** start at the average strength of earlier expansion teams, with a spread of 5 points. Only debuts before the season being predicted count, plus one assumed team at -5. The five debut teams since 2006 averaged -10.6 (Chicago), -10.1 (Atlanta), +1.4 (Golden State), -8.7 (Toronto) and -4.8 (Portland) points per game.
+- **Preseason strength** is last season's rating pulled toward average, except in the Players model. The fitted models keep about half.
+- **Expansion teams** are rated by their players in the Players model. In the others they start at the average strength of earlier expansion teams, with a spread of 5 points. Only debuts before the season being predicted count, plus one assumed team at -5. The five debut teams since 2006 averaged -10.6 (Chicago), -10.1 (Atlanta), +1.4 (Golden State), -8.7 (Toronto) and -4.8 (Portland) points per game.
 - **Rest** is left out. Playing on back-to-back days costs about 2.1 points in 2010-2021 (standard error 0.9), but it affects only 36 games in 2022-2024 and the gain there could be noise.
 
 ### Later models
@@ -293,13 +324,60 @@ Playoff scores start in 2016, when teams stopped qualifying by conference.
 
 **Check for 2027.** The first forecast was saved on 2026-12-25, before the season's first game on 2027-05-07.
 
+### Phase 6 results
+
+**Player-based strength** was the first extension, because preseason forecasts ignored trades, free agency and the draft. The design was settled on 2010-2021, compared once with Efficiency on 2022-2024, and then scored on 2025-2026.
+
+| | 2010-2021 (tuning) | 2022-2024 (choosing) | 2025-2026 (final check) |
+|---|---|---|---|
+| Brier score: Players | 0.2060 | 0.2006 | 0.2107 |
+| Brier score: Efficiency | 0.2123 | 0.2081 | 0.2110 |
+| Improvement, with 95% interval | 2.9% (1.9 to 4.0) | 3.6% (1.1 to 6.2) | 0.1% (-2.6 to 2.9) |
+| Average miss of preseason win totals: Players | 3.6 | 3.6 | 5.3 |
+| Average miss of preseason win totals: Efficiency | 4.1 | 5.1 | 6.0 |
+| Preseason playoff Brier: Players | 0.117 | 0.165 | 0.157 |
+| Preseason playoff Brier: Efficiency | 0.173 | 0.200 | 0.201 |
+
+- **Players is the new default.** It beat Efficiency on the choosing seasons by more than noise can explain, which is this project's rule.
+- **The final check didn't confirm the lead for single games.** The two models were level on 2025-2026. Players was 3.0% better in 2025 and 2.6% worse in 2026, the only one of the 17 seasons since 2010 in which it lost. No data problem was found in 2026. Going back now would turn the final check into another round of choosing, so the default stays, and 2027 decides.
+- **The gain before a season depends on knowing the roster.** The preseason rows above use opening-day rosters. With last season's final rosters instead, which is what a winter forecast has, the average miss was 4.1, 5.2 and 6.4 wins: no better than Efficiency. A 2027 forecast should improve as signings and trades appear on ESPN's rosters.
+- **Win ranges were too narrow on 2025-2026.** They held 76% of real totals against an expected 86% (Efficiency: 80% against 85%). On 2010-2024 they held 88% against 86%. Actual margins on 2025-2026 were about 10% more spread out than predicted, as for the other models.
+
+What made the difference, measured on 2010-2021:
+
+| Version | Change in Brier score against Efficiency |
+|---|---|
+| Rosters fixed on opening day | -0.0009, could be noise |
+| Current rosters and minutes, no box scores | -0.0021 |
+| Box scores added, with a simple rating (Game Score) | -0.0056 |
+| Box scores with Box Plus/Minus weights | -0.0065 |
+| The same, simplified (used) | -0.0061 |
+
+A head start for second- and third-year players was tried too. It made no measurable difference on 2022-2024, so it was left out.
+
+| Players | Fitted through 2021 | Fitted through 2026 |
+|---|---|---|
+| Weight of a season compared with the next one | 0.54 | 0.35 |
+| Doubt about a player before the season (points per 40 minutes) | 1.96 | 2.0 |
+| Randomness of one game (points) | 11.6 | 11.7 |
+| How far below average newcomers start (points per 40 minutes) | 2.0 | 2.0 |
+| Games until a game's minutes count for a third | 6.8 | 7.3 |
+| Extra doubt while a roster can still change (points) | 3.3 | 3.8 |
+| Allowance for later change (points) | 1.75 | 2.0 |
+
+The extra doubt was fitted by replaying preseasons with last season's final rosters.
+
+**What could improve it:** a value for newcomers that depends on their draft position, injury reports, and minutes for stars that aren't scaled down before a season, when 14 or 15 players share them.
+
+**Saved forecasts.** The one from 2026-12-25 was made with Efficiency and stays as it is. Later ones use Players. Each forecast records its model, and the track record scores whatever was saved.
+
 ## 7. App pages
 
 | Page | Purpose |
 |---|---|
 | Team ratings, Franchise history, League trends | Margins, pace, efficiency, home advantage and rest trends |
 | Standings and playoffs | Final standings, how each tie was broken, and playoff results |
-| Matchup | Win probability for any two teams, with a point-by-point breakdown |
+| Matchup | Win probability for any two teams, with a point-by-point breakdown and the players behind it |
 | Season simulator | Playoff, seed and title odds for 2016-2027, from any date, with what-if changes marked against the original forecast |
 | 2027 forecast | Every saved forecast, how the chances moved, and a live track record against the baseline |
 | Model lab | Backtests, calibration, season-long forecasts and model comparison |
@@ -316,7 +394,7 @@ Each phase ends with something usable and a clear finish line.
 | **3. Models and evaluation** (done) | Backtester first, then Elo, efficiency, Pythagorean, Bradley-Terry; Matchup and Model Lab pages | The leakage test passes; every model is scored against the baseline |
 | **4. Simulator** (done) | Season and playoff simulation, scenarios, Simulator page | The 2026 replay completes with checked season-level calibration; 10,000 seasons run in under 2 seconds |
 | **5. 2027 forecast** (done) | Daily refresh command, dated forecast archive, Methods page | A preseason 2027 forecast is saved before May 7 |
-| **6. Extensions** | One at a time: GLM, Kalman filter, Bayesian model, player-based strength, in-game model | It beats the current best model under section 6 |
+| **6. Extensions** | One at a time. Done: player-based strength. Open: GLM, Kalman filter, Bayesian model, in-game model | It beats the current best model under section 6 |
 
 The backtester comes before the models so that no model is judged by eye.
 
@@ -324,7 +402,8 @@ The backtester comes before the models so that no model is judged by eye.
 
 | Risk | Response |
 |---|---|
-| Offseason roster changes make preseason ratings stale | Wide preseason uncertainty and manual team adjustments; player-based strength is the leading extension |
-| Season odds are overconfident | Win-total coverage is tracked in Model Lab and the simulator allows for later change; both were refitted for 2027 and need refitting before each new season |
+| Offseason roster changes make preseason ratings stale | The Players model follows ESPN's current rosters and adds doubt until they are final; teams can be adjusted by hand |
+| ESPN is slow to list a signing or trade | The forecast is only as current as ESPN's rosters. Every download is kept, so a forecast can be checked against what was known |
+| Season odds are overconfident | Win-total coverage is tracked in Model Lab and the simulator allows for later change; both were refitted for 2027 and need refitting before each new season. Ranges were too narrow on 2025-2026, so watch this in 2027 |
 | Free sources change or disappear | Dated local snapshots; the app never reads from the network |
 | Tiebreaker details are wrong or change | Rules are isolated in `league/` and follow the WNBA standings page; check that page again before each season |

@@ -12,6 +12,14 @@ from hoopothesis.sim import SEASON_CHANGE_SD
 FITTED_THROUGH = 2026
 
 _PARAMETERS = {
+    "Players": {
+        "carry": 0.35,
+        "preseason_sd": 2.0,
+        "noise": 11.7,
+        "newcomer_gap": 2.0,
+        "memory": 7.3,
+        "roster_sd": 3.8,
+    },
     "Elo": {"carry": 0.51, "preseason_sd": 4.2, "noise": 11.8, "k": 30.6, "settled_sd": 2.6},
     "Efficiency": {"carry": 0.55, "preseason_sd": 4.2, "noise": 11.8},
     "Pythagorean": {"carry": 0.52, "preseason_sd": 4.0, "noise": 11.9, "exponent": 10.9},

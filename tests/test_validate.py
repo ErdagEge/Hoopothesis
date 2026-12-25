@@ -1,6 +1,7 @@
 import pandas as pd
 import pytest
 
+from hoopothesis.config import UPCOMING_SEASON
 from hoopothesis.data import clean, validate
 
 from .conftest import raw_games
@@ -33,3 +34,19 @@ def test_missing_games_and_missing_teams_are_reported():
 def test_damaged_real_data_is_rejected(tables, change, message):
     with pytest.raises(validate.DataError, match=message):
         validate.check_games(change(tables["games"]))
+
+
+@pytest.mark.realdata
+def test_missing_players_are_rejected_except_in_the_season_under_way(tables):
+    games, boxes, rosters = (tables[name] for name in ("games", "player_games", "rosters"))
+    validate.check_players(games, boxes, rosters)
+    with pytest.raises(validate.DataError, match="2024 games have both teams' player minutes"):
+        some = boxes["season"].eq(2024) & boxes["date"].ge("2024-08-15")
+        validate.check_players(games, boxes[~some], rosters)
+    with pytest.raises(validate.DataError, match="no players on the rosters of .'lynx'."):
+        validate.check_players(games, boxes, rosters[rosters["franchise_id"] != "lynx"])
+    # Box scores can arrive days after a result.
+    early = games["season"].eq(UPCOMING_SEASON) & games["date"].lt("2027-06-01")
+    validate.check_players(
+        games.assign(status=games["status"].mask(early, "final")), boxes, rosters
+    )

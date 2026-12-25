@@ -48,6 +48,7 @@ def raw_box(game_id: int, team_id: int, score: int, **overrides) -> dict:
 
 
 HOME_ADVANTAGE, NOISE = 3.0, 11.0  # points, in simulated leagues
+PLAYERS = 10  # per simulated team. They stay on it and play 20 minutes a game each
 
 
 def simulated_tables(strengths: np.ndarray, rounds: int, seed: int = 0) -> dict:
@@ -80,7 +81,24 @@ def simulated_tables(strengths: np.ndarray, rounds: int, seed: int = 0) -> dict:
         columns=["season", "franchise_id", "is_debut_season"],
     )
     team_games = pd.DataFrame({"game_id": games["game_id"], "possessions": 80.0})
-    return {"games": games, "team_games": team_games, "teams": teams}
+    sides = [games.assign(franchise_id=games[side]) for side in ("home", "away")]
+    listed = pd.concat(sides, ignore_index=True)[["game_id", "season", "date", "franchise_id"]]
+    listed = listed.loc[listed.index.repeat(PLAYERS)].reset_index(drop=True)
+    number = np.arange(len(listed)) % PLAYERS
+    player_games = listed.assign(
+        player_id=PLAYERS * listed["franchise_id"].str[4:].astype(int) + number,
+        name=[f"Player {n}" for n in number],
+        minutes=20.0,
+        production=rng.normal(8, 3, len(listed)),
+    ).sort_values(["date", "game_id", "franchise_id", "player_id"], ignore_index=True)
+    rosters = pd.DataFrame(columns=["season", "franchise_id", "player_id", "name"])
+    return {
+        "games": games,
+        "team_games": team_games,
+        "teams": teams,
+        "player_games": player_games,
+        "rosters": rosters,
+    }
 
 
 def league(seasons: int = 1, count: int = 12, seed: int = 1) -> np.ndarray:

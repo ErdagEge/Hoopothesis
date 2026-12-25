@@ -9,6 +9,16 @@ from hoopothesis.league.playoffs import FIRST_LEAGUE_WIDE_SEASON, playoff_format
 from hoopothesis.models import PREFERRED
 
 FORMULAS = {
+    "Players": (
+        r"s_{\text{team}} = 5 \sum_{i} \frac{t_i}{\sum_j t_j}\, v_i \qquad "
+        r"m_g \cdot \frac{\text{league pace}}{\text{pace}_g} = s_{\text{home}} - "
+        r"s_{\text{away}} + h + \varepsilon_g",
+        "A team is as strong as the players it is expected to use. Each player has a value $v$, in "
+        "points per 40 minutes against an average player, and expected minutes $t$. After a "
+        "season, a team's strength is shared out among its players, and box scores decide who did "
+        "more. The values follow players to new teams. During a season they are updated with the "
+        "same regression as the Efficiency model, using who really played in each game.",
+    ),
     "Elo": (
         r"R \leftarrow R + K \cdot \frac{(|m| + 3)^{0.8}}{7.5 + 0.006\,d} \cdot (W - E)"
         r"\qquad E = \frac{1}{1 + 10^{-\text{gap}/400}}",
@@ -41,12 +51,21 @@ FORMULAS = {
     ),
 }
 PARAMETERS = {
+    "newcomer_gap": "How far below average newcomers start (points per 40 minutes)",
+    "memory": "Games until a game's minutes count for a third",
+    "roster_sd": "Extra doubt while a roster can still change (points)",
     "carry": "Share of last season's strength kept",
     "preseason_sd": "Doubt about a team before the season (points)",
     "settled_sd": "Doubt that never goes away (points)",
     "noise": "Randomness of one game (points)",
     "k": "Step size (K)",
     "exponent": "Exponent (x)",
+}
+
+# The Players model uses the same names for a player as the others do for a team.
+PLAYER_PARAMETERS = PARAMETERS | {
+    "carry": "Weight of a season compared with the next one",
+    "preseason_sd": "Doubt about a player before the season (points per 40 minutes)",
 }
 
 st.title("Methods")
@@ -56,18 +75,20 @@ st.subheader("1. Rate the teams")
 st.markdown(
     "Every model describes a team with one number, its strength: how many points better or worse "
     "than an average team it is. Strengths are updated after each day's games. Between seasons "
-    "they are pulled toward average, because rosters change."
+    "the Players model follows every player to the next team. The others pull each team toward "
+    "average, because rosters change."
 )
 tested, forecast = f"Through {tuning.TUNE_LAST}", f"Through {FITTED_THROUGH}"
 for name, (formula, explanation) in FORMULAS.items():
     with st.expander(name + (" (used for forecasts)" if name == PREFERRED.name else "")):
         st.latex(formula)
         st.markdown(explanation)
+        labels = PLAYER_PARAMETERS if name == "Players" else PARAMETERS
         old = model_for(tuning.TUNE_LAST, name).parameters
         new = model_for(UPCOMING_SEASON, name).parameters
         st.dataframe(
             [
-                {"parameter": PARAMETERS[key], "tested": old[key], "forecast": new[key]}
+                {"parameter": labels[key], "tested": old[key], "forecast": new[key]}
                 for key in old
                 if old[key]
             ],
@@ -169,13 +190,15 @@ st.markdown(
 st.subheader("What it leaves out")
 st.markdown(
     """
-- **Rosters.** Injuries, trades, the draft and free agency aren't included. This matters most
-  before a season, when strengths still come from last year's team. The Season simulator lets you
-  adjust a team by hand.
+- **Injuries and later moves.** The Players model knows who was listed for each team's last game,
+  or who is on its roster before a season. It doesn't read injury reports, and it can't foresee
+  trades, signings or players coming back. The Season simulator lets you adjust a team by hand.
+- **Differences between newcomers.** Every player new to the league starts with the same value, so
+  a first draft pick counts the same as a late one.
 - **Rest and travel.** Playing on back-to-back days seems to cost a couple of points, but too few
   games are affected to be sure, so the models ignore it.
-- **New teams.** Expansion teams start at the average strength of earlier ones, which is little to
-  go on.
+- **New teams.** The Players model rates an expansion team by its players. The others start it at
+  the average strength of earlier ones, which is little to go on.
 - **Certainty about rare events.** There is one champion a year, so title chances can't be checked
   as well as game or playoff chances can.
 """

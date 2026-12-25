@@ -227,3 +227,61 @@ def test_games_without_a_new_date_are_told_from_replaced_ones():
     assert clean.without_new_date(postponed, short) == [8, 9]
     assert clean.without_new_date(postponed, short * 0) == []
     assert clean.without_new_date(postponed, pd.Series([1, 0, 1, 0], list("abcd"))) == [8]
+
+
+def player_row(game_id: int, team_id: int, player_id: int, **stats) -> dict:
+    row = dict.fromkeys(clean.RAW_PLAYER_COLUMNS, 0)
+    who = {"game_id": game_id, "team_id": team_id, "athlete_id": player_id}
+    return {**row, **who, "athlete_display_name": f"Player {player_id}", **stats}
+
+
+def test_production_matches_a_hand_calculation():
+    line = {
+        "minutes": 30,
+        "points": 20,
+        "three_point_field_goals_made": 2,
+        "field_goals_attempted": 15,
+        "free_throws_attempted": 4,
+        "offensive_rebounds": 2,
+        "defensive_rebounds": 6,
+        "assists": 5,
+        "steals": 1,
+        "blocks": 1,
+        "turnovers": 3,
+        "fouls": 2,
+    }
+    box = pd.DataFrame([player_row(1, LYNX, 7, **line)])
+    row = clean.build_player_games(clean.build_games(raw_games({})), box).iloc[0]
+    # 17.2 + 0.778 - 10.05 - 1.178 + 0.794 + 0.891 + 4.035 + 1.1885 + 1.015 - 2.892 - 0.734
+    assert row["production"] == pytest.approx(11.0475)
+    assert (row["franchise_id"], row["player_id"], row["minutes"]) == ("lynx", 7, 30)
+
+
+def test_player_lists_keep_the_bench_and_drop_repeats_and_unplayed_games():
+    postponed = {"status_type_name": "STATUS_POSTPONED", "status_type_completed": False}
+    games = clean.build_games(raw_games({}, {**postponed, "season": UPCOMING_SEASON}))
+    box = pd.DataFrame(
+        [
+            player_row(1, STORM, 3, minutes=20),
+            player_row(1, LYNX, 9, minutes=15),
+            player_row(1, LYNX, 4, minutes=35),
+            player_row(1, LYNX, 2, minutes=None, points=None),  # listed, but didn't play
+            player_row(1, LYNX, 9, minutes=None),
+            player_row(1, SUN, 5, minutes=10),  # not in this game
+            player_row(2, LYNX, 9, minutes=12),
+        ]
+    )
+    table = clean.build_player_games(games, box)
+    # Sorted by player, never by minutes.
+    assert table["player_id"].tolist() == [2, 4, 9, 3]
+    assert table["minutes"].tolist() == [0, 35, 15, 20]
+    assert table["production"].notna().all()
+
+
+def test_espn_roster_is_read_with_our_team_names():
+    players = [{"id": "11", "displayName": "A"}, {"id": "12", "displayName": "B"}]
+    payload = {"team": {"id": str(LYNX)}, "athletes": players}
+    roster = clean.parse_espn_roster(payload, UPCOMING_SEASON)
+    assert roster["franchise_id"].tolist() == ["lynx"] * 2
+    assert roster["player_id"].tolist() == [11, 12]
+    assert roster["season"].tolist() == [UPCOMING_SEASON] * 2

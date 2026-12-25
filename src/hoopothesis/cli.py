@@ -9,7 +9,7 @@ import pandas as pd
 from hoopothesis.config import LAST_COMPLETED_SEASON, UPCOMING_SEASON, data_dir, forecasts_dir
 from hoopothesis.data import archive, download, store, validate
 from hoopothesis.evaluate import backtest, metrics, tuning
-from hoopothesis.evaluate.seasons import tune_season_change
+from hoopothesis.evaluate.seasons import tune_roster_doubt, tune_season_change
 from hoopothesis.forecast import make_forecast, model_for, season_change_for
 from hoopothesis.models import BASELINE, MODELS, PREFERRED
 
@@ -148,6 +148,9 @@ def _tune(*, forecast: bool) -> None:
         fitted = tuning.tune(current, log, last).parameters
         values = [f"{k}={v:.2f} ({current.parameters[k]:.2f})" for k, v in fitted.items()]
         print(f"{name}: {', '.join(values)}")
-    replay = backtest.walk_forward(model_for(season, PREFERRED.name), log)
-    change = tune_season_change(replay, log, store.load("games"), tuning.TUNE_FIRST, last)
+    model, games = model_for(season, PREFERRED.name), store.load("games")
+    replay = backtest.walk_forward(model, log)
+    change = tune_season_change(replay, log, games, tuning.TUNE_FIRST, last)
     print(f"Change after a forecast: {change:.2f} ({season_change_for(season):.2f})")
+    doubt = tune_roster_doubt(model, log, games, tuning.TUNE_FIRST, last, change)
+    print(f"Doubt before rosters are final: {doubt:.2f} ({model.roster_sd:.2f})")

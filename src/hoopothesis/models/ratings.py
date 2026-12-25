@@ -6,7 +6,7 @@ from typing import ClassVar
 import numpy as np
 from scipy.special import expit, ndtri
 
-from hoopothesis.models.base import LOGISTIC_TO_NORMAL, Model, Results, Slate
+from hoopothesis.models.base import LOGISTIC_TO_NORMAL, Model, Pace, Results, Slate
 
 
 @dataclass
@@ -80,26 +80,17 @@ class Efficiency(Model):
 
     name: ClassVar[str] = "Efficiency"
 
-    def reset(self, team_count: int) -> None:
-        super().reset(team_count)
-        self._possessions, self._games = 0.0, 0.0
+    def reset(self, team_count: int, player_count: int = 0) -> None:
+        super().reset(team_count, player_count)
+        self._pace = Pace()
 
     def begin(self) -> None:
         self._precision = np.diag(1 / self.prior_variance)
         self._weighted = self.prior / self.prior_variance
-        # Last season's pace counts as ten games until this season's pace is known.
-        if self._games:
-            self._possessions, self._games = 10 * self._possessions / self._games, 10.0
+        self._pace.new_season()
 
     def learn(self, slate: Slate, results: Results) -> None:
-        known = ~np.isnan(results.possessions)
-        self._possessions += results.possessions[known].sum()
-        self._games += known.sum()
-        pace = self._possessions / self._games if self._games else 1.0
-        # Without a box score, assume the game was played at the league's average pace.
-        scale = np.where(known, pace / np.where(known, results.possessions, 1.0), 1.0)
-        margin = results.margin * scale - self.home_advantage * slate.home_court
-
+        margin = self._pace.adjust(results) - self.home_advantage * slate.home_court
         design = np.zeros((len(margin), len(self.active)))
         rows = np.arange(len(margin))
         design[rows, slate.home], design[rows, slate.away] = 1, -1

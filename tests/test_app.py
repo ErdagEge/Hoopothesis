@@ -10,7 +10,7 @@ from streamlit.testing.v1 import AppTest
 
 from hoopothesis.config import UPCOMING_SEASON
 from hoopothesis.forecast import make_forecast
-from hoopothesis.models import PREFERRED
+from hoopothesis.models import MODELS, PREFERRED
 
 APP = Path(__file__).parents[1] / "app"
 VIEWS = sorted(path.name for path in (APP / "views").glob("*.py"))
@@ -85,12 +85,28 @@ def test_matchup_probabilities_add_up(tables, season):
 
 
 @pytest.mark.realdata
-def test_model_lab_for_every_model_and_period(tables):
+@pytest.mark.parametrize("season", [2027, 2026, 2006])
+def test_matchup_lists_the_players_behind_a_rating(tables, season):
+    page = open_page("matchup.py")
+    page.selectbox[0].set_value(season).run()
+    assert not page.exception
+    home, away = (frame.value for frame in page.dataframe[:2])
+    for team in (home, away):
+        assert team["player"].notna().all()
+        assert 5 <= len(team) <= 12
+        assert team["minutes"].sum() == pytest.approx(200, abs=20)
+    # The other models don't follow players, so they have nothing to list.
+    page.selectbox[1].set_value("Elo").run()
+    assert not page.exception
+    assert "The players behind it" not in [heading.value for heading in page.subheader]
+
+
+@pytest.mark.realdata
+@pytest.mark.parametrize("name", MODELS)
+def test_model_lab_for_every_model(tables, name):
     page = open_page("model_lab.py")
-    reference, closer = page.selectbox
-    for name in reference.options:
-        page = page.selectbox[0].set_value(name).run()
-        page = page.selectbox[1].set_value(name).run()
+    for box in range(2):
+        page = page.selectbox[box].set_value(name).run()
         assert not page.exception
 
 

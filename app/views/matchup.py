@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 from backtests import backtest_for, load_backtests, team_number
-from tables import load_tables, season_names
+from tables import load_tables, player_names, season_names
 
 from hoopothesis.config import FIRST_MODERN_RULES_SEASON, UPCOMING_SEASON
 from hoopothesis.models import BASELINE, MODELS, PREFERRED
@@ -100,9 +100,58 @@ with st.expander("Data and method"):
         f"({ratings.noise:.1f} points) and doubt about how good each team really is."
     )
     st.markdown(
-        "The models know only past results. They don't know about injuries, trades or free "
-        "agency, which matters most before a season starts."
+        "Only the Players model knows who is on each team. The others know past results and "
+        "nothing else, so a trade reaches them slowly, through the games after it. No model reads "
+        "injury reports."
     )
+
+if ratings.players is not None:
+    st.subheader("The players behind it")
+    st.caption(
+        "Expected from each player in the next game. The points they add make up the team's "
+        "strength." + (" Rosters can still change before the season." if date is None else "")
+    )
+    people = ratings.players
+    listed = pd.DataFrame(
+        {
+            "team": people.team,
+            "player": player_names().reindex(log.players[people.player]).to_numpy(),
+            "minutes": people.minutes,
+            "value": people.value,
+            "points": people.minutes / 40 * people.value,
+        }
+    )
+    listed = listed[listed["minutes"] > 0].sort_values("minutes", ascending=False)
+    # Adding zero turns -0.0 into 0.0.
+    listed[["value", "points"]] = listed[["value", "points"]].round(1) + 0.0
+    for side, number, team in zip(st.columns(2, gap="large"), sides, (home, away), strict=True):
+        side.markdown(f"**{teams['name'][team]}**")
+        side.dataframe(
+            listed[listed["team"] == number],
+            hide_index=True,
+            height="content",
+            column_order=["player", "minutes", "points", "value"],
+            column_config={
+                "player": "Player",
+                "minutes": st.column_config.NumberColumn("Minutes", format="%.0f"),
+                "points": st.column_config.NumberColumn("Points added", format="%+.1f"),
+                "value": st.column_config.NumberColumn("Per 40 minutes", format="%+.1f"),
+            },
+        )
+    with st.expander("Data and method"):
+        st.markdown(
+            "Points are compared with an average player. A value starts from earlier seasons: the "
+            "box score decides who did more, and a team's values add up to what the team "
+            "achieved. Every result then moves the values of those who played, by how long they "
+            "played. Box scores miss a lot of defense, so treat a single player's value as a "
+            "rough guide. The team totals are what past games have tested."
+        )
+        st.markdown(
+            "Minutes are a recent average in which newer games count more. The list of players "
+            "comes from the team's last game, from its first game before that, and from ESPN's "
+            f"current rosters for {UPCOMING_SEASON} teams that haven't played yet. Who was missing "
+            "from the last game is missing here too."
+        )
 
 st.subheader("What each model says")
 views = []

@@ -33,6 +33,37 @@ class Slate:
         return Slate(self.home[games], self.away[games], self.home_court[games])
 
 
+COMPLETE_MINUTES = 150  # a team's box score is usable from here. A full game has 200
+
+
+@dataclass(frozen=True)
+class Lineups:
+    """Who was listed for each game, and what they did. The arrays are (games, 2, places).
+
+    The home team comes first. Players are numbers, and -1 marks an empty place.
+    """
+
+    player: np.ndarray
+    minutes: np.ndarray
+    production: np.ndarray  # box-score value in points, before looking at the team
+
+    @property
+    def complete(self) -> np.ndarray:
+        """Games in which both teams' minutes are known."""
+        return (self.minutes.sum(axis=2) > COMPLETE_MINUTES).all(axis=1)
+
+    def pick(self, games: slice | np.ndarray) -> "Lineups":
+        return Lineups(self.player[games], self.minutes[games], self.production[games])
+
+
+@dataclass(frozen=True)
+class Rosters:
+    """Who is on each team before its first game of a season."""
+
+    players: np.ndarray  # (teams, places) player numbers, -1 where empty
+    settled: np.ndarray  # (teams,) False while players may still come and go
+
+
 @dataclass(frozen=True)
 class Results:
     """What happened in the games of a slate."""
@@ -41,10 +72,21 @@ class Results:
     away_points: np.ndarray
     possessions: np.ndarray  # per team, NaN without a full box score
     regular_season: np.ndarray
+    lineups: Lineups | None = None  # only models that follow players need these
 
     @property
     def margin(self) -> np.ndarray:
         return self.home_points - self.away_points
+
+    def pick(self, games: slice | np.ndarray) -> "Results":
+        """The results of some of the games."""
+        return Results(
+            self.home_points[games],
+            self.away_points[games],
+            self.possessions[games],
+            self.regular_season[games],
+            None if self.lineups is None else self.lineups.pick(games),
+        )
 
 
 @dataclass(frozen=True)
@@ -71,6 +113,20 @@ class Matchup:
 
 
 @dataclass(frozen=True)
+class PlayerRatings:
+    """What a model that follows players expects from each one in the next game.
+
+    A player adds `minutes / 40 * value` points to the team. Those add up to its strength, unless
+    too few players are listed to fill a team's 200 minutes.
+    """
+
+    player: np.ndarray  # player numbers
+    team: np.ndarray  # each player's team number
+    minutes: np.ndarray
+    value: np.ndarray  # points per 40 minutes, compared with an average player
+
+
+@dataclass(frozen=True)
 class Ratings:
     """A model's view of the league on one day."""
 
@@ -78,6 +134,7 @@ class Ratings:
     covariance: np.ndarray  # (teams, teams), how unsure the model is about them
     home_advantage: float  # points
     noise: float  # SD of one game's margin when both strengths are known
+    players: PlayerRatings | None = None
 
     def expected_margin(self, slate: Slate) -> np.ndarray:
         gap = self.strength[slate.home] - self.strength[slate.away]
@@ -112,6 +169,28 @@ class Ratings:
         return rng.multivariate_normal(self.strength, self.covariance, count, method="eigh")
 
 
+class Pace:
+    """The league's pace, to compare margins from fast and slow games."""
+
+    def __init__(self) -> None:
+        self._possessions, self._games = 0.0, 0.0
+
+    def new_season(self) -> None:
+        # Last season's pace counts as ten games until this season's pace is known.
+        if self._games:
+            self._possessions, self._games = 10 * self._possessions / self._games, 10.0
+
+    def adjust(self, results: Results) -> np.ndarray:
+        """Margins as if every game had been played at the league's pace so far."""
+        known = ~np.isnan(results.possessions)
+        self._possessions += results.possessions[known].sum()
+        self._games += known.sum()
+        pace = self._possessions / self._games if self._games else 1.0
+        # Without a box score, assume the game was played at the league's average pace.
+        scale = np.where(known, pace / np.where(known, results.possessions, 1.0), 1.0)
+        return results.margin * scale
+
+
 @dataclass
 class Model(ABC):
     """Preseason ratings and home advantage. Subclasses decide how results change ratings.
@@ -137,7 +216,7 @@ class Model(ABC):
         value = getattr(self, self.reacts_through) * float(change)
         return replace(self, **{self.reacts_through: value})
 
-    def reset(self, team_count: int) -> None:
+    def reset(self, team_count: int, player_count: int = 0) -> None:
         """Forget everything. Called once, before the first season."""
         self.active = np.zeros(team_count, dtype=bool)
         self._seen = np.zeros(team_count, dtype=bool)
@@ -146,7 +225,9 @@ class Model(ABC):
         self._home_total = self._home_weight = 0.0
         self.played = np.zeros(team_count)
 
-    def start_season(self, active: np.ndarray, debuts: np.ndarray) -> None:
+    def start_season(
+        self, active: np.ndarray, debuts: np.ndarray, rosters: Rosters | None = None
+    ) -> None:
         """Pull last season's strengths toward average and place any new teams."""
         previous = self.ratings().strength if self.active.any() else np.zeros(len(active))
         self._expansion_strengths += previous[self._debuts].tolist()
@@ -157,7 +238,7 @@ class Model(ABC):
         prior[active] -= prior[active].mean()
 
         self._seen |= active
-        self.active, self._debuts = active, debuts
+        self.active, self._debuts, self.rosters = active, debuts, rosters
         self.played = np.zeros(len(active))
         self.prior = prior
         self.prior_variance = np.where(debuts, EXPANSION_SD, self.preseason_sd) ** 2
@@ -184,7 +265,12 @@ class Model(ABC):
     def ratings(self) -> Ratings:
         strength, covariance = self.estimate()
         centered = np.where(self.active, strength - strength[self.active].mean(), 0.0)
-        return Ratings(centered, covariance, self.home_advantage, self.noise)
+        players = self.players_now()
+        return Ratings(centered, covariance, self.home_advantage, self.noise, players)
+
+    def players_now(self) -> PlayerRatings | None:
+        """The players behind the strengths, for models that follow them."""
+        return None
 
     def covariance_from_games_played(self) -> np.ndarray:
         """Doubt that shrinks with games played, for models without their own estimate.

@@ -1,11 +1,14 @@
 """How good are season-long forecasts? Replays past seasons from several points in time."""
 
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize_scalar
 
-from hoopothesis.evaluate.backtest import Backtest, GameLog
+from hoopothesis.evaluate.backtest import Backtest, GameLog, walk_forward
 from hoopothesis.league.playoffs import FIRST_LEAGUE_WIDE_SEASON, playoff_format
+from hoopothesis.models import Model
 from hoopothesis.sim import SEASON_CHANGE_SD, season_state, simulate
 
 # Shares of the regular season already played when each forecast is made.
@@ -30,6 +33,7 @@ def season_forecasts(
     *,
     count: int = 4000,
     season_change: float = SEASON_CHANGE_SD,
+    checkpoints: tuple[float, ...] = CHECKPOINTS,
 ) -> pd.DataFrame:
     """One row per season, checkpoint and team, with the forecast and what really happened.
 
@@ -45,7 +49,7 @@ def season_forecasts(
         actual = simulate(
             finished, backtest.after[season].subset(log.numbers(finished.teams)), rules, count=1
         )
-        for share in CHECKPOINTS:
+        for share in checkpoints:
             date = checkpoint_date(played, share)
             state = season_state(played, as_of=date)
             ratings = backtest.ratings[date].subset(log.numbers(state.teams))
@@ -111,16 +115,41 @@ def season_scores(forecasts: pd.DataFrame) -> pd.DataFrame:
 
 
 def tune_season_change(
-    backtest: Backtest, log: GameLog, games: pd.DataFrame, first: int, last: int
+    backtest: Backtest,
+    log: GameLog,
+    games: pd.DataFrame,
+    first: int,
+    last: int,
+    checkpoints: tuple[float, ...] = CHECKPOINTS,
 ) -> float:
     """How much teams change after a forecast, in points, judged by their final win totals."""
 
     def surprise(season_change: float) -> float:
         table = season_forecasts(
-            backtest, log, games, first, last, count=2000, season_change=season_change
+            backtest,
+            log,
+            games,
+            first,
+            last,
+            count=2000,
+            season_change=season_change,
+            checkpoints=checkpoints,
         )
         miss = (table["wins"] - table["expected_wins"]) / table["wins_sd"]
         return float((miss**2 / 2 + np.log(table["wins_sd"])).mean())
 
-    best = minimize_scalar(surprise, bounds=(0, 5), method="bounded", options={"xatol": 0.05})
+    best = minimize_scalar(surprise, bounds=(0, 8), method="bounded", options={"xatol": 0.05})
     return float(best.x)
+
+
+def tune_roster_doubt(
+    model: Model, log: GameLog, games: pd.DataFrame, first: int, last: int, season_change: float
+) -> float:
+    """Extra doubt about a team while its next roster is unknown, in points.
+
+    Preseason forecasts are replayed with last season's final rosters. What they need on top of
+    the usual allowance for change is the doubt about who will be on the team.
+    """
+    replay = walk_forward(replace(model, roster_sd=0.0), log.with_last_rosters())
+    total = tune_season_change(replay, log, games, first, last, checkpoints=(0.0,))
+    return float(np.sqrt(max(total**2 - season_change**2, 0.0)))

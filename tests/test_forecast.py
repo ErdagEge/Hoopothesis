@@ -129,10 +129,28 @@ def test_the_preseason_forecast_covers_every_game(tables):
     games = tables["games"]
     unplayed = games[~(games["season"].eq(2027) & games["home_win"].notna())]
     forecast = make_forecast(
-        unplayed, tables["team_games"], tables["teams"], 2027, as_of=pd.Timestamp("2027-05-01")
+        **{**tables, "games": unplayed}, season=2027, as_of=pd.Timestamp("2027-05-01")
     )
     assert forecast.about["games_played"] == 0
     assert len(forecast.games) == forecast.about["games_scheduled"] == 375
     assert forecast.teams["title"].sum() == pytest.approx(1, abs=0.001)
     assert forecast.teams["playoffs"].sum() == pytest.approx(8, abs=0.001)
     assert np.isclose(forecast.teams["strength"].sum(), 0, atol=0.001)
+
+
+@pytest.mark.realdata
+def test_a_trade_before_the_season_changes_the_forecast(tables):
+    """The best player of one team moves to another, and nothing else happens."""
+    rosters = tables["rosters"].copy()
+    star = rosters["name"].eq("A'ja Wilson")
+    assert rosters.loc[star, "franchise_id"].tolist() == ["aces"]
+    rosters.loc[star, "franchise_id"] = "sun"
+    before, after = (
+        make_forecast(**{**tables, "rosters": r}, season=2027, count=500).teams.set_index("team")
+        for r in (tables["rosters"], rosters)
+    )
+    change = after["strength"] - before["strength"]
+    assert change["sun"] > 2
+    assert change["aces"] < -2
+    assert change.drop(["sun", "aces"]).abs().max() < 0.5
+    assert after["wins"]["sun"] > before["wins"]["sun"] + 2

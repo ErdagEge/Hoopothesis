@@ -4,9 +4,10 @@ WNBA data analysis, win probability models and playoff simulation, with the math
 
 ![Team ratings page](docs/team-ratings.jpg)
 
-**Status:** everything in the first version is working, from the data pipeline to the 2027 forecast.
-The first forecast was saved on December 25, 2026, more than four months before the season. The
-[build plan](docs/ARCHITECTURE.md#8-build-plan) lists what could come next.
+**Status:** everything in the first version is working, from the data pipeline to the 2027 forecast,
+and teams are now rated through their players. The first forecast was saved on December 25, 2026,
+more than four months before the season. The [build plan](docs/ARCHITECTURE.md#8-build-plan) lists
+what could come next.
 
 ## Get started
 
@@ -20,7 +21,7 @@ uv run hoopothesis refresh
 uv run streamlit run app/main.py
 ```
 
-The first command downloads about 5 MB of free public data and builds the tables. The app
+The first command downloads about 10 MB of free public data and builds the tables. The app
 then runs entirely from those local files.
 
 ## What you can explore
@@ -44,14 +45,19 @@ playoff format, they reproduce every playoff series from 2016 to 2026.
 
 ## Models
 
-Four models rate every team in points compared with an average team: Elo, Efficiency,
+Five models rate every team in points compared with an average team: Players, Elo, Efficiency,
 Pythagorean and Bradley-Terry. They predict each day's games before seeing the results, and are
 compared with a baseline that only knows about home court.
 
-Parameters were fitted on 2010-2021. On 2025-2026, which was kept for a final check, every
-model's error (Brier score) was 14% to 15% lower than the baseline's. The four are close to each
-other, and the [full results](docs/ARCHITECTURE.md#phase-3-results) say where the differences are
-too small to trust.
+Players is used for forecasts. It gives every player a value from box scores and results, follows
+players to their next team, and adds up whoever has been playing lately. The other four only see
+team results.
+
+Parameters were fitted on 2010-2021. On 2022-2024, the seasons for choosing a model, the Players
+model's error (Brier score) was 3.6% lower than that of Efficiency, the best of the others. On
+2025-2026, which was kept for a final check, the two were level. Every model was 14% to 15% better
+than the baseline there. The [full results](docs/ARCHITECTURE.md#phase-6-results) say where
+differences are too small to trust.
 
 ```bash
 uv run hoopothesis evaluate --seasons 2025 2026
@@ -72,9 +78,10 @@ uv run hoopothesis simulate --season 2026 --as-of 2026-08-01
 ```
 
 Replaying past seasons shows how far to trust it. On 2010-2024, the win ranges shown in the app
-held 85% of real totals, and honest ranges would have held 86%. On 2025-2026, the final check, they
-held 80% against an expected 85%. The [full results](docs/ARCHITECTURE.md#phase-4-results) explain
-the comparison and cover playoff odds too.
+held 88% of real totals, and honest ranges would have held 86%. On 2025-2026, the final check, they
+held only 76%, so recent ranges were too narrow. The
+[full results](docs/ARCHITECTURE.md#phase-6-results) cover playoff odds too, and
+[phase 4](docs/ARCHITECTURE.md#phase-4-results) explains the comparison.
 
 ## 2027 forecast
 
@@ -87,8 +94,11 @@ It saves at most one a day, and none when nothing has changed. Saved forecasts a
 Commit and push them, so that the Git history proves they came before the games.
 
 The forecast uses parameters refitted on 2010-2026. Past seasons keep the ones fitted on 2010-2021,
-so their scores stay a fair test. Rosters aren't included, so a preseason forecast doesn't know
-about trades, free agency or the draft.
+so their scores stay a fair test.
+
+Before the season, the forecast uses ESPN's current rosters, so signings and trades show up in the
+next forecast after ESPN lists them. Until rosters settle, expect it to be no better than a forecast
+from last year's results: that is how it did when past seasons were replayed with old rosters.
 
 ## Data
 
@@ -99,6 +109,8 @@ The tables cover every season from 2003 to 2026, plus the full 2027 schedule.
 | `games` | game, played or scheduled, with rest days for both teams |
 | `team_games` | team per completed game, with pace and efficiency |
 | `teams` | franchise per season, with the name it used that year |
+| `player_games` | player listed for a completed game, with minutes and box-score value |
+| `rosters` | player on each 2027 team today, according to ESPN |
 
 ```python
 from hoopothesis.data import store
@@ -140,6 +152,8 @@ uv run ruff check .
 
 - Game and box score data: [SportsDataverse / wehoop](https://github.com/sportsdataverse/wehoop-wnba-data),
   labeled CC BY 4.0
-- 2027 schedule: ESPN's public scoreboard endpoint
+- 2027 schedule and current rosters: ESPN's public scoreboard and roster endpoints
+- Box-score weights: [Box Plus/Minus 2.0](https://www.basketball-reference.com/about/bpm2.html) by
+  Daniel Myers, on Basketball-Reference
 
 This project isn't affiliated with the WNBA, ESPN or SportsDataverse.
