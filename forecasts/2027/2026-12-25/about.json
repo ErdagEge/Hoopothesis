@@ -1,0 +1,15 @@
+{
+  "made_at": "2026-12-25T10:09:14Z",
+  "season": 2027,
+  "results_through": "2026-10-31",
+  "games_played": 0,
+  "games_scheduled": 375,
+  "model": "Efficiency",
+  "parameters": {
+    "carry": 0.55,
+    "preseason_sd": 4.2,
+    "noise": 11.8
+  },
+  "season_change_sd": 2.0,
+  "simulated_seasons": 10000
+}

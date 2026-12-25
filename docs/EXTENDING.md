@@ -4,7 +4,7 @@ The project is split into layers so new data, statistics and models can be added
 touching the rest. Each layer only knows about the ones before it.
 
 ```
-sources -> data -> analysis, league, models -> evaluate, sim -> app
+sources -> data -> analysis, league, models -> evaluate, sim -> forecast -> app
 ```
 
 `tests/test_architecture.py` enforces this. A new package under `src/hoopothesis/` fails the
@@ -24,7 +24,8 @@ tests until you list what it may not import, so the decision is always made on p
    )
    ```
 
-   `uv run hoopothesis refresh` now downloads it and keeps dated snapshots.
+   `uv run hoopothesis refresh` now downloads it and keeps dated snapshots. List files that may
+   not exist yet in `optional_keys`. Read the files with `latest_files()`, which skips those.
 
 2. Write a function in `clean.py` that turns the raw files into one tidy table. Use
    `franchise_ids()` for teams. Never join on source team IDs: ESPN reuses them.
@@ -62,8 +63,10 @@ file in `app/views/` automatically.
    The simulator's sensitivity control changes that one. By default it's `preseason_sd`.
 2. Add it to `MODELS` in `models/__init__.py`. The backtester, the simulator, the app pages, and
    the leakage and accuracy tests then include it. Add its formula to `FORMULAS` in
-   `app/views/model_lab.py`.
-3. Run `uv run hoopothesis tune` and copy the fitted values into the defaults.
+   `app/views/methods.py`.
+3. Run `uv run hoopothesis tune` and copy the fitted values into the defaults. Then run
+   `uv run hoopothesis tune --forecast` and copy those into `_PARAMETERS` in
+   `src/hoopothesis/forecast/settings.py`. Only forecasts of the upcoming season use them.
 4. Compare it on 2022-2024 with `uv run hoopothesis evaluate`. Look at 2025-2026 only once it's
    finished. Changing a model after seeing those seasons makes them useless as a check.
 
@@ -93,7 +96,8 @@ error if the rules call for a series that was never played.
 2. Update `reference/teams.csv` for new, renamed or relocated teams. A relocated team keeps its
    `franchise_id`. An expansion team gets a new one.
 3. Move the season constants in `config.py` forward.
-4. Refit with `uv run hoopothesis tune`, and recheck `SEASON_CHANGE_SD` in `sim/season.py` against
-   the season-long forecasts in Model lab.
+4. Run `uv run hoopothesis tune --forecast`. Copy the values into `forecast/settings.py`, including
+   the allowance for change, and move `FITTED_THROUGH` forward. Leave the models' own defaults
+   alone, because past seasons are scored with them.
 5. Check the [WNBA standings page](https://www.wnba.com/standings) for changes to the tiebreakers
    or playoff format.

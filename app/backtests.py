@@ -8,6 +8,7 @@ from tables import load_tables, tables_version
 from hoopothesis.evaluate import tuning
 from hoopothesis.evaluate.backtest import Backtest, GameLog, prepare, walk_forward
 from hoopothesis.evaluate.seasons import season_forecasts
+from hoopothesis.forecast import FITTED_THROUGH, model_for, season_change_for
 from hoopothesis.league.playoffs import playoff_format
 from hoopothesis.models import MODELS
 from hoopothesis.sim import NO_CHANGES, Scenario, Simulation, season_state, simulate
@@ -24,17 +25,21 @@ def load_backtests() -> tuple[GameLog, dict[str, Backtest]]:
     return _run(tables_version())
 
 
-def reactive_backtest(name: str, sensitivity: float) -> Backtest:
-    """A model's backtest when it reacts to results more or less strongly than fitted."""
-    if sensitivity == 1:
+def backtest_for(season: int, name: str, sensitivity: float = 1.0) -> Backtest:
+    """The run to take one season's ratings from. The upcoming season has its own settings.
+
+    `sensitivity` makes the model react to results more or less strongly than fitted.
+    """
+    if sensitivity == 1 and season <= FITTED_THROUGH:
         return load_backtests()[1][name]
-    return _run_reactive(tables_version(), name, sensitivity)
+    # All past seasons share one run.
+    return _run_one(tables_version(), max(season, FITTED_THROUGH), name, sensitivity)
 
 
-@st.cache_resource(show_spinner=False, max_entries=8)
-def _run_reactive(version: tuple, name: str, sensitivity: float) -> Backtest:
+@st.cache_resource(show_spinner=False, max_entries=12)
+def _run_one(version: tuple, season: int, name: str, sensitivity: float) -> Backtest:
     log, _ = load_backtests()
-    return walk_forward(MODELS[name]().with_sensitivity(sensitivity), log)
+    return walk_forward(model_for(season, name).with_sensitivity(sensitivity), log)
 
 
 def simulated(
@@ -48,13 +53,14 @@ def simulated(
     """Simulate the rest of a season. Fast enough that only backtests need a cache."""
     log, _ = load_backtests()
     state = season_state(load_tables()["games"].query("season == @season"), as_of)
-    ratings = reactive_backtest(name, sensitivity).ratings_on(season, as_of)
+    ratings = backtest_for(season, name, sensitivity).ratings_on(season, as_of)
     return simulate(
         state,
         ratings.subset(log.numbers(state.teams)),
         playoff_format(season),
         count=count,
         scenario=scenario,
+        season_change=season_change_for(season),
     )
 
 

@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from datetime import date
 
 import httpx
@@ -68,3 +69,43 @@ def test_an_error_page_never_becomes_a_snapshot(tmp_path):
 def test_missing_snapshot_says_what_to_run(tmp_path):
     with pytest.raises(FileNotFoundError, match="hoopothesis refresh"):
         download.latest(tmp_path, THINGS, "old")
+
+
+def test_a_file_that_may_not_exist_yet_is_skipped_until_it_does(tmp_path):
+    source, status = Source(), {"live": 404, "old": 200}
+
+    def answer(request):
+        key = request.url.path.strip("/")
+        return httpx.Response(status[key], content=source.content[key])
+
+    def refresh(dataset):
+        client = httpx.Client(transport=httpx.MockTransport(answer))
+        return download.refresh(tmp_path, datasets=[dataset], client=client)
+
+    waiting = replace(THINGS, optional_keys=frozenset({"live"}))
+    assert refresh(waiting) == {"things": 1}
+    assert [path.parent.name for path in download.latest_files(tmp_path, waiting)] == ["old"]
+    with pytest.raises(httpx.HTTPStatusError):
+        refresh(THINGS)
+    with pytest.raises(FileNotFoundError):
+        download.latest_files(tmp_path, THINGS)
+    status["live"] = 200
+    assert refresh(waiting) == {"things": 1}
+    assert len(download.latest_files(tmp_path, waiting)) == 2
+
+
+def test_changes_in_ignored_fields_alone_are_not_saved(tmp_path):
+    def refresh(day, content):
+        source = Source()
+        source.content["live"] = json.dumps(content).encode()
+        return download.refresh(
+            tmp_path,
+            datasets=[replace(THINGS, ignored_fields=frozenset({"tickets"}))],
+            client=source.client(),
+            today=date(2026, 1, day),
+        )
+
+    game = {"events": [{"score": 1, "tickets": 700}]}
+    assert refresh(1, game) == {"things": 2}
+    assert refresh(2, {"events": [{"score": 1, "tickets": 699}]}) == {"things": 0}
+    assert refresh(3, {"events": [{"score": 2, "tickets": 699}]}) == {"things": 1}

@@ -9,7 +9,7 @@ SOURCE = Path(__file__).parents[1] / "src" / "hoopothesis"
 INTERFACE = {"streamlit", "plotly", "dash", "fastapi"}
 OUTSIDE_WORLD = {"httpx", "requests", "urllib", "pathlib", "os"}
 
-LATER = ("models", "evaluate", "sim")
+LATER = ("models", "evaluate", "sim", "forecast")
 
 # What each package may not import. Add new packages here as they arrive.
 FORBIDDEN = {
@@ -18,13 +18,22 @@ FORBIDDEN = {
     "league": INTERFACE | OUTSIDE_WORLD | {"hoopothesis.data", "hoopothesis.analysis"},
     "models": INTERFACE
     | OUTSIDE_WORLD
-    | {"hoopothesis.data", "hoopothesis.evaluate", "hoopothesis.sim"},
+    | {"hoopothesis.data", "hoopothesis.evaluate", "hoopothesis.sim", "hoopothesis.forecast"},
     # The simulator takes ratings from any model, so it may not name a specific one.
     "sim": INTERFACE
     | OUTSIDE_WORLD
-    | {"hoopothesis.data", "hoopothesis.evaluate", "hoopothesis.models.ratings"},
+    | {
+        "hoopothesis.data",
+        "hoopothesis.evaluate",
+        "hoopothesis.forecast",
+        "hoopothesis.models.ratings",
+    },
     # Backtests must work with any model, so they may not name a specific one.
-    "evaluate": INTERFACE | OUTSIDE_WORLD | {"hoopothesis.data", "hoopothesis.models.ratings"},
+    "evaluate": INTERFACE
+    | OUTSIDE_WORLD
+    | {"hoopothesis.data", "hoopothesis.forecast", "hoopothesis.models.ratings"},
+    # Puts the others together, but leaves saving to `data` and showing to `app`.
+    "forecast": INTERFACE | OUTSIDE_WORLD | {"hoopothesis.data"},
 }
 
 

@@ -31,6 +31,14 @@ class GameLog:
         """Each franchise's position in the ratings."""
         return np.searchsorted(self.franchises, franchise_ids)
 
+    def mornings(self, season: int) -> list[pd.Timestamp]:
+        """A season's game days so far, and the next one."""
+        days = [day for day in self.days if day.season == season]
+        played = [~np.isnan(self.results.home_points[day.rows]).all() for day in days]
+        started = np.flatnonzero(played)
+        shown = started[-1] + 2 if len(started) else 1
+        return [day.date for day in days[:shown]]
+
     def before(self, season: int) -> "GameLog":
         """The same log without a season and everything after it."""
         days = [day for day in self.days if day.season < season]
@@ -62,8 +70,12 @@ class Backtest:
 
 
 def prepare(games: pd.DataFrame, team_games: pd.DataFrame, teams: pd.DataFrame) -> GameLog:
-    """Arrange the clean tables. Forfeits are dropped: they say nothing about strength."""
-    games = games[games["status"] != "forfeit"].sort_values(["date", "game_id"])
+    """Arrange the clean tables.
+
+    Forfeits are dropped because they say nothing about strength, and postponed games because
+    they have no day yet.
+    """
+    games = games[games["status"].isin(["final", "scheduled"])].sort_values(["date", "game_id"])
     games = games.reset_index(drop=True)
     franchises = np.unique(teams["franchise_id"].to_numpy(dtype=str))
     home, away = (

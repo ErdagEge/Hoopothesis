@@ -4,9 +4,9 @@ WNBA data analysis, win probability models and playoff simulation, with the math
 
 ![Team ratings page](docs/team-ratings.jpg)
 
-**Status:** the data pipeline, league explorer, league rules, win probability models and season
-simulator are working. A dated 2027 forecast comes next. See the
-[build plan](docs/ARCHITECTURE.md#8-build-plan).
+**Status:** everything in the first version is working, from the data pipeline to the 2027 forecast.
+The first forecast was saved on December 25, 2026, more than four months before the season. The
+[build plan](docs/ARCHITECTURE.md#8-build-plan) lists what could come next.
 
 ## Get started
 
@@ -30,10 +30,12 @@ then runs entirely from those local files.
 | Team ratings | How good was each team, after accounting for how fast it played? |
 | Matchup | Who would win, by how much, and why? |
 | Season simulator | Who makes the playoffs, who wins the title, and what would change that? |
+| 2027 forecast | What did the model say before the games were played, and was it right? |
 | Standings and playoffs | Who qualified, how were ties broken, and what happened next? |
 | Franchise history | How has each franchise performed over time, wherever it has played? |
 | League trends | How have home-court advantage, pace, efficiency and rest effects changed? |
 | Model lab | Which model predicts best, and can its probabilities be trusted? |
+| Methods | How is everything calculated, and what does it leave out? |
 
 Every chart has a "Data and method" section with its numbers, formula and limits.
 
@@ -73,6 +75,20 @@ Replaying past seasons shows how far to trust it. On 2010-2024, the win ranges s
 held 85% of real totals, and honest ranges would have held 86%. On 2025-2026, the final check, they
 held 80% against an expected 85%. The [full results](docs/ARCHITECTURE.md#phase-4-results) explain
 the comparison and cover playoff odds too.
+
+## 2027 forecast
+
+```bash
+uv run hoopothesis daily
+```
+
+This downloads the latest results, rebuilds the tables and saves a dated forecast in `forecasts/`.
+It saves at most one a day, and none when nothing has changed. Saved forecasts are never replaced.
+Commit and push them, so that the Git history proves they came before the games.
+
+The forecast uses parameters refitted on 2010-2026. Past seasons keep the ones fitted on 2010-2021,
+so their scores stay a fair test. Rosters aren't included, so a preseason forecast doesn't know
+about trades, free agency or the draft.
 
 ## Data
 
@@ -115,6 +131,8 @@ uv run ruff check .
 | `src/hoopothesis/models` | Team-strength models behind one interface |
 | `src/hoopothesis/evaluate` | Backtests, scores and tuning |
 | `src/hoopothesis/sim` | Season and playoff simulation, and what-if changes |
+| `src/hoopothesis/forecast` | Forecasts of the upcoming season, and how they are scored |
+| `forecasts` | Every saved forecast, by date |
 | `app` | Streamlit pages and charts |
 | `docs` | [Architecture and build plan](docs/ARCHITECTURE.md), [how to extend it](docs/EXTENDING.md) |
 

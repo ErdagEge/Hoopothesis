@@ -45,7 +45,8 @@ class SeasonState:
 def season_state(games: pd.DataFrame, as_of: pd.Timestamp | None = None) -> SeasonState:
     """Read one season from the clean `games` table.
 
-    `as_of` hides every result from that date onward, to replay a past season as it unfolded.
+    `as_of` hides every result from that date onward, to replay a past season as it unfolded. A
+    postponed game without a new date is assumed to be played on the last day.
     """
     if games["season"].nunique() != 1:
         raise ValueError("season_state needs games from exactly one season")
@@ -67,11 +68,12 @@ def season_state(games: pd.DataFrame, as_of: pd.Timestamp | None = None) -> Seas
 
     margin = regular["home_margin"].to_numpy(dtype=float, na_value=0.0)
     home_win = regular["home_win"].fillna(False).to_numpy(dtype=bool)
+    date = regular["date"].mask(regular["status"] == "postponed", regular["date"].max())
     return SeasonState(
         season=int(games["season"].iloc[0]),
         teams=teams,
         game_id=regular["game_id"].to_numpy(dtype=str),
-        date=regular["date"].to_numpy(dtype="datetime64[ns]"),
+        date=date.to_numpy(dtype="datetime64[ns]"),
         home=numbers(regular, "home"),
         away=numbers(regular, "away"),
         home_court=(~regular["neutral"]).to_numpy(dtype=float),

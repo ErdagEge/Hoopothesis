@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pyarrow.parquet as pq
@@ -36,6 +37,18 @@ def latest(raw_dir: Path, dataset: Dataset, key: str, as_of: date | None = None)
     return found[-1]
 
 
+def latest_files(raw_dir: Path, dataset: Dataset, as_of: date | None = None) -> list[Path]:
+    """Newest snapshot of every file, leaving out optional ones that don't exist yet."""
+    files = []
+    for key in dataset.keys:
+        try:
+            files.append(latest(raw_dir, dataset, key, as_of))
+        except FileNotFoundError:
+            if key not in dataset.optional_keys:
+                raise
+    return files
+
+
 def _check_readable(dataset: Dataset, content: bytes, url: str) -> None:
     """Reject error pages and truncated files before they become a snapshot."""
     try:
@@ -47,14 +60,32 @@ def _check_readable(dataset: Dataset, content: bytes, url: str) -> None:
         raise ValueError(f"{url} did not return valid {dataset.suffix}") from error
 
 
+def _without(value: Any, fields: frozenset[str]) -> Any:
+    """Parsed JSON without some fields, at any depth."""
+    if isinstance(value, dict):
+        return {key: _without(v, fields) for key, v in value.items() if key not in fields}
+    if isinstance(value, list):
+        return [_without(v, fields) for v in value]
+    return value
+
+
+def _same_content(dataset: Dataset, old: bytes, new: bytes) -> bool:
+    if old == new or not dataset.ignored_fields:
+        return old == new
+    before, after = (_without(json.loads(text), dataset.ignored_fields) for text in (old, new))
+    return before == after
+
+
 def _fetch(client: httpx.Client, raw_dir: Path, dataset: Dataset, key: str, today: date) -> bool:
     url = dataset.url_for(key)
     response = client.get(url)
+    if response.status_code == httpx.codes.NOT_FOUND and key in dataset.optional_keys:
+        return False
     response.raise_for_status()
     _check_readable(dataset, response.content, url)
 
     saved = snapshots(raw_dir, dataset, key)
-    if saved and saved[-1].read_bytes() == response.content:
+    if saved and _same_content(dataset, saved[-1].read_bytes(), response.content):
         return False
     target = raw_dir / dataset.name / key / f"{today.isoformat()}.{dataset.suffix}"
     target.parent.mkdir(parents=True, exist_ok=True)

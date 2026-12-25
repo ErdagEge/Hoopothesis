@@ -4,7 +4,7 @@ import charts
 import numpy as np
 import pandas as pd
 import streamlit as st
-from backtests import load_backtests, team_number
+from backtests import backtest_for, load_backtests, team_number
 from tables import load_tables, season_names
 
 from hoopothesis.config import FIRST_MODERN_RULES_SEASON, UPCOMING_SEASON
@@ -13,18 +13,18 @@ from hoopothesis.models import BASELINE, MODELS, PREFERRED
 st.title("Matchup")
 st.write("Who would win, by how much, and why?")
 
-log, backtests = load_backtests()
+log, _ = load_backtests()
 rated_models = [name for name in MODELS if name != BASELINE.name]
 
 season_box, date_box, model_box = st.columns([1, 2, 1], gap="large")
 season = season_box.selectbox("Season", range(UPCOMING_SEASON, FIRST_MODERN_RULES_SEASON - 1, -1))
 model_name = model_box.selectbox("Model", rated_models, index=rated_models.index(PREFERRED.name))
 games = load_tables()["games"].query("season == @season")
-if games["status"].eq("scheduled").all():
+if games["home_win"].isna().all():
     date = None
     date_box.markdown("**Preseason.** No games have been played yet.")
 else:
-    dates = [day.date for day in log.days if day.season == season]
+    dates = log.mornings(season)
     date = date_box.select_slider(
         "Ratings on the morning of",
         dates,
@@ -35,7 +35,7 @@ else:
 
 
 def ratings_for(name: str):
-    backtest = backtests[name]
+    backtest = backtest_for(season, name)
     return backtest.preseason[season] if date is None else backtest.ratings[date]
 
 

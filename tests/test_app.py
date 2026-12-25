@@ -5,8 +5,12 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from backtests import load_backtests
+from backtests import load_backtests, simulated
 from streamlit.testing.v1 import AppTest
+
+from hoopothesis.config import UPCOMING_SEASON
+from hoopothesis.forecast import make_forecast
+from hoopothesis.models import PREFERRED
 
 APP = Path(__file__).parents[1] / "app"
 VIEWS = sorted(path.name for path in (APP / "views").glob("*.py"))
@@ -149,3 +153,12 @@ def test_simulator_what_if_controls(tables):
     locked.set_value(both).run()
     assert not page.exception
     assert page.warning
+
+
+@pytest.mark.realdata
+def test_the_simulator_page_and_the_saved_forecast_agree(tables):
+    forecast = make_forecast(**tables, season=UPCOMING_SEASON)
+    page = simulated(UPCOMING_SEASON, None, PREFERRED.name, forecast.about["simulated_seasons"])
+    odds = page.odds().set_index("team").loc[forecast.teams["team"]]
+    for column in ("wins", "playoffs", "finals", "title"):
+        assert forecast.teams[column].to_numpy() == pytest.approx(odds[column], abs=1e-4)

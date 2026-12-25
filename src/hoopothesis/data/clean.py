@@ -4,12 +4,14 @@ These functions are pure: tables in, tables out. Each known problem in the raw d
 an explicit rule here and a test in tests/test_clean.py.
 """
 
+from itertools import combinations
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from hoopothesis.data.teams import franchise_ids, team_seasons
+from hoopothesis.config import UPCOMING_SEASON
+from hoopothesis.data.teams import franchise_ids, seasons, team_seasons
 
 RAW_GAME_COLUMNS = [
     "game_id",
@@ -45,7 +47,7 @@ RAW_BOX_COLUMNS = [
 ]
 
 _PRESEASON, _REGULAR, _PLAYOFFS = 1, 2, 3
-_NEVER_PLAYED = {"STATUS_POSTPONED", "STATUS_CANCELED"}
+_POSTPONED, _CANCELED = "STATUS_POSTPONED", "STATUS_CANCELED"
 _REGULATION_MINUTES = 40
 _OVERTIME_MINUTES = 5
 
@@ -97,6 +99,7 @@ def _status(raw: pd.DataFrame) -> pd.Series:
     status = pd.Series("scheduled", index=raw.index)
     status[raw["status_type_name"] == "STATUS_FINAL"] = "final"
     status[raw["status_type_name"] == "STATUS_FORFEIT"] = "forfeit"
+    status[raw["status_type_name"] == _POSTPONED] = "postponed"
     unknown = raw["status_type_completed"].astype(bool) & (status == "scheduled")
     if unknown.any():
         raise ValueError(f"Unknown final status: {set(raw.loc[unknown, 'status_type_name'])}")
@@ -106,9 +109,9 @@ def _status(raw: pd.DataFrame) -> pd.Series:
 def _days_since_last_game(games: pd.DataFrame) -> pd.DataFrame:
     """Days since each side's previous game that season (missing for season openers).
 
-    A back-to-back is a value of 1. Forfeited games were not played, so they are skipped.
+    A back-to-back is a value of 1. Forfeited and postponed games are skipped: nobody played.
     """
-    played = games[games["status"] != "forfeit"]
+    played = games[~games["status"].isin(["forfeit", "postponed"])]
     long = played.melt(
         id_vars=["game_id", "season", "date"],
         value_vars=["home", "away"],
@@ -122,12 +125,64 @@ def _days_since_last_game(games: pd.DataFrame) -> pd.DataFrame:
     return games
 
 
+def canceled(raw: pd.DataFrame, season: int) -> int:
+    """Regular-season games that will never be played, which make the season shorter."""
+    dropped = (raw["status_type_name"] == _CANCELED) & (raw["season_type"] == _REGULAR)
+    return int((dropped & (raw["season"].astype(int) == season)).sum())
+
+
+def without_new_date(postponed: pd.DataFrame, short: pd.Series) -> list:
+    """Which postponed games still have to be scheduled again.
+
+    ESPN adds a new game once a new date is set, and keeps the old one. So an old one only counts
+    while both its teams lack a game. `short` says how many games each team lacks. The answer is
+    the largest set of games that gives no team too many.
+    """
+    lacking = [postponed[side].map(short) > 0 for side in ("home", "away")]
+    possible = postponed[lacking[0] & lacking[1]]
+    most = min(len(possible), int(short.clip(lower=0).sum()) // 2)
+    for size in range(most, 0, -1):
+        for rows in combinations(possible.index, size):
+            extra = possible.loc[list(rows), ["home", "away"]].stack().value_counts()
+            if (extra <= short[extra.index]).all():
+                return list(rows)
+    return []
+
+
+def _drop_replaced(games: pd.DataFrame) -> pd.DataFrame:
+    """Keep a postponed game only until its new date is known."""
+    is_postponed = games["status"] == "postponed"
+    postponed = games[is_postponed]
+    counted = games[
+        ~is_postponed & games["phase"].eq("regular") & games["season"].eq(UPCOMING_SEASON)
+    ]
+    scheduled = pd.concat([counted["home"], counted["away"]]).value_counts()
+    teams = pd.unique(postponed[["home", "away"]].to_numpy(dtype=str).ravel())
+    full = seasons().loc[UPCOMING_SEASON, "games_per_team"]
+    waiting = without_new_date(postponed, full - scheduled.reindex(teams, fill_value=0))
+    return games[~is_postponed | games.index.isin(waiting)]
+
+
 def build_games(raw: pd.DataFrame) -> pd.DataFrame:
-    """One row per real game, played or scheduled, with stable franchise IDs."""
+    """One row per real game, played or still to play, with stable franchise IDs.
+
+    A postponed game without a new date keeps its old one, with the status `postponed`.
+    """
+    may_wait = (
+        (raw["season"].astype(int) == UPCOMING_SEASON)
+        & (raw["season_type"] == _REGULAR)
+        & (raw["type_abbreviation"] != "CC")
+    )
+    called_off = (raw["status_type_name"] == _CANCELED) | (
+        (raw["status_type_name"] == _POSTPONED) & ~may_wait
+    )
+    # Later playoff rounds are listed before the teams are known, with negative team IDs.
+    undecided = (raw[["home_id", "away_id"]].astype(int) < 0).any(axis=1)
     raw = raw[
         (raw["season_type"] != _PRESEASON)
         & (raw["type_abbreviation"] != "ALLSTAR")
-        & ~raw["status_type_name"].isin(_NEVER_PLAYED)
+        & ~called_off
+        & ~undecided
     ].reset_index(drop=True)
 
     games = pd.DataFrame(
@@ -161,7 +216,7 @@ def build_games(raw: pd.DataFrame) -> pd.DataFrame:
     games = games.sort_values(["date", "game_id"], ignore_index=True)
     repeated = ["date", "home", "away", "home_score", "away_score"]
     games = games[~(games.duplicated(repeated) & games["status"].eq("final"))]
-    return _days_since_last_game(games.reset_index(drop=True))
+    return _days_since_last_game(_drop_replaced(games).reset_index(drop=True))
 
 
 def _possessions(box: pd.DataFrame) -> pd.Series:
