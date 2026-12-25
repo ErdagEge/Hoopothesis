@@ -12,13 +12,15 @@ import pandas as pd
 from scipy.special import ndtr, ndtri
 
 from hoopothesis.league.playoffs import PlayoffFormat, Round, play_bracket
-from hoopothesis.league.standings import rank, tally
+from hoopothesis.league.standings import Season, rank, tally
 from hoopothesis.models import Ratings
 from hoopothesis.sim.scenario import NO_CHANGES, Scenario
 
 # Teams change after a forecast is made, through injuries, trades and form. Without this
 # allowance, in points, win ranges are too narrow. Fitted on win totals from 2010-2021.
 SEASON_CHANGE_SD = 1.75
+
+_BLOCK = 1000  # seasons to play at once. It saves memory and has no effect on the results.
 
 
 @dataclass(frozen=True)
@@ -179,10 +181,7 @@ def simulate(
     strength = ratings.sample(count, strength_luck)
     strength = strength + season_change * strength_luck.standard_normal(strength.shape)
 
-    margin, home_win = _regular_season(
-        state, strength, home_advantage, ratings.noise, scenario, game_luck
-    )
-    table = tally(state.home, state.away, margin, home_win, len(state.teams))
+    table = _regular_season(state, strength, home_advantage, ratings.noise, scenario, game_luck)
     order = rank(table, tie_luck)
     rows = np.arange(count)[:, None]
     place = np.empty_like(order)
@@ -222,14 +221,35 @@ def _regular_season(
     noise: float,
     scenario: Scenario,
     luck: np.random.Generator,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Home margins and home wins for every game: real ones where played, simulated elsewhere."""
+) -> Season:
+    """Every team's results against every other: real ones where played, simulated elsewhere."""
     ahead = np.flatnonzero(~state.played)
     home, away = state.home[ahead], state.away[ahead]
     change = scenario.points(state.teams, state.date[ahead])
     games = np.arange(len(ahead))
     fixed = change[games, home] - change[games, away] + home_advantage * state.home_court[ahead]
-    expected = strength[:, home] - strength[:, away] + fixed
+
+    count, teams = strength.shape
+    wins, margins = np.empty((2, count, teams, teams))
+    for start in range(0, count, _BLOCK):
+        block = slice(start, start + _BLOCK)
+        expected = strength[block][:, home] - strength[block][:, away] + fixed
+        margin, home_win = _play(state, ahead, expected, noise, scenario, luck)
+        results = tally(state.home, state.away, margin, home_win, teams)
+        wins[block], margins[block] = results.wins, results.margin
+    return Season(wins, margins, results.games)
+
+
+def _play(
+    state: SeasonState,
+    ahead: np.ndarray,
+    expected: np.ndarray,
+    noise: float,
+    scenario: Scenario,
+    luck: np.random.Generator,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Home margins and home wins for every game, given what to expect in the ones `ahead`."""
+    home, away = state.home[ahead], state.away[ahead]
     margins = expected + noise * luck.standard_normal(expected.shape)
     for game, franchise in scenario.locked.items():
         found = np.flatnonzero(state.game_id[ahead] == game)
@@ -241,8 +261,7 @@ def _regular_season(
             expected[:, column], margins[:, column], noise, home_wins=sides[franchise]
         )
 
-    count = len(strength)
-    margin = np.broadcast_to(state.margin, (count, len(state.margin))).copy()
+    margin = np.broadcast_to(state.margin, (len(expected), len(state.margin))).copy()
     home_win = np.broadcast_to(state.home_win, margin.shape).copy()
     # Games can't be tied, so a margin that rounds to 0 becomes a one-point win.
     margin[:, ahead] = np.copysign(np.maximum(1, np.rint(np.abs(margins))), margins)

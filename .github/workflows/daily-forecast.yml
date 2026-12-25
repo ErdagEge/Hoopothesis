@@ -5,8 +5,8 @@ on:
     # 8:17 in New York in summer, 7:17 in winter. Last night's box scores are usually in by
     # then, and the first game of a day never starts before noon.
     - cron: "17 12 * * *"
-    # A second try, for days when the first one failed or GitHub skipped it. Otherwise it finds
-    # today's forecast and stops.
+    # A second try, for days when the first one failed or GitHub skipped it. Otherwise it keeps
+    # today's forecast and only adds results that came in late.
     - cron: "17 14 * * *"
   workflow_dispatch:
 
@@ -28,15 +28,15 @@ jobs:
           ref: main
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Save today's forecast
-        run: uv run --locked --no-dev hoopothesis daily
+        run: uv run --locked --no-dev hoopothesis daily --publish
       - name: Publish it
         run: |
-          git add forecasts
+          git add forecasts published
           if git diff --cached --quiet; then
-            echo "No new forecast to publish."
+            echo "Nothing new to publish."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Save the forecast of $(TZ=America/New_York date +%F)"
+          git commit -m "Daily update of $(TZ=America/New_York date +%F)"
           git push || (git pull --rebase && git push)

@@ -203,3 +203,15 @@ st.markdown(
   as well as game or playoff chances can.
 """
 )
+
+st.subheader("Where the data comes from")
+st.markdown(
+    """
+- Results and box scores: [wehoop-wnba-data](https://github.com/sportsdataverse/wehoop-wnba-data)
+  by the SportsDataverse, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+  They are cleaned, corrected and combined here.
+- Upcoming schedule and current rosters: ESPN.
+
+Hoopothesis is an independent project. It isn't connected to the WNBA, its teams or ESPN.
+"""
+)

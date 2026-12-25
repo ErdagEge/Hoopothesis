@@ -22,7 +22,8 @@ uv run streamlit run app/main.py
 ```
 
 The first command downloads about 10 MB of free public data and builds the tables. The app
-then runs entirely from those local files.
+then runs entirely from those local files. You can skip it: without them, the app uses the tables
+that the daily job last published.
 
 ## What you can explore
 
@@ -94,7 +95,8 @@ It saves at most one a day, and none when nothing has changed. Saved forecasts a
 
 You don't have to run it yourself. A [GitHub job](.github/workflows/daily-forecast.yml) does every
 morning, before the day's first game, and commits what it saves to `main`. That way the Git history
-proves the forecasts came before the games. Run `git pull` to see new ones in the app.
+proves the forecasts came before the games. An online copy of the app picks up each one by itself.
+On your own computer, run `git pull`.
 
 The repository's Actions tab shows every run and has a button to start one by hand. To get an email
 when a run fails, turn on email for Actions in your GitHub notification settings.
@@ -105,6 +107,28 @@ so their scores stay a fair test.
 Before the season, the forecast uses ESPN's current rosters, so signings and trades show up in the
 next forecast after ESPN lists them. Until rosters settle, expect it to be no better than a forecast
 from last year's results: that is how it did when past seasons were replayed with old rosters.
+
+## Put the app online
+
+The repository is ready for [Streamlit Community Cloud](https://streamlit.io/cloud), which is free
+and can host one app from a private repository. You need to do this part yourself, because it
+involves signing in and granting access:
+
+1. Sign in at [share.streamlit.io](https://share.streamlit.io) with your GitHub account.
+2. While this repository is private, open Settings, then Linked accounts, and connect under "Source
+   control". Streamlit then gets GitHub's `repo` permission, which covers **all your private
+   repositories**, not only this one. Making this repository public avoids that step.
+3. Choose "Create app", then this repository, the branch `main` and the file `app/main.py`. Pick a
+   web address. Under "Advanced settings", keep Python 3.12. No secrets are needed.
+4. An app from a private repository starts out private. To let anyone open it, change who can view
+   it under "Share".
+
+Every push to `main` updates the app, including the daily one. After changes to the code in `src/`,
+restart it with "Reboot" in its "Manage app" menu. The app goes to sleep after 12 hours without
+visitors, and the next visitor wakes it up.
+
+An online copy never downloads anything from the data sources. It reads the tables in `published/`,
+which the daily job keeps up to date. On your computer, the tables you built yourself come first.
 
 ## Data
 
@@ -151,6 +175,7 @@ uv run ruff check .
 | `src/hoopothesis/sim` | Season and playoff simulation, and what-if changes |
 | `src/hoopothesis/forecast` | Forecasts of the upcoming season, and how they are scored |
 | `forecasts` | Every saved forecast, by date |
+| `published` | The clean tables, for online copies of the app |
 | `app` | Streamlit pages and charts |
 | `docs` | [Architecture and build plan](docs/ARCHITECTURE.md), [how to extend it](docs/EXTENDING.md) |
 

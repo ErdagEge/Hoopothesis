@@ -17,6 +17,11 @@ def data_dir() -> Path:
     return Path(os.environ.get("HOOPOTHESIS_DATA", "data"))
 
 
+def published_dir() -> Path:
+    """The clean tables kept in the repository. Override with HOOPOTHESIS_PUBLISHED."""
+    return Path(os.environ.get("HOOPOTHESIS_PUBLISHED", "published"))
+
+
 def forecasts_dir() -> Path:
     """Where dated forecasts are saved. Override with HOOPOTHESIS_FORECASTS."""
     return Path(os.environ.get("HOOPOTHESIS_FORECASTS", "forecasts"))

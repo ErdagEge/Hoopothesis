@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import find_package  # noqa: F401  must come first
 import streamlit as st
 from tables import load_tables
 

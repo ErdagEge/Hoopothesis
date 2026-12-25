@@ -32,11 +32,11 @@ def backtest_for(season: int, name: str, sensitivity: float = 1.0) -> Backtest:
     """
     if sensitivity == 1 and season <= FITTED_THROUGH:
         return load_backtests()[1][name]
-    # All past seasons share one run.
+    # All past seasons share one run. A run can hold 20 MB, so only a few are kept.
     return _run_one(tables_version(), max(season, FITTED_THROUGH), name, sensitivity)
 
 
-@st.cache_resource(show_spinner=False, max_entries=12)
+@st.cache_resource(show_spinner=False, max_entries=4)
 def _run_one(version: tuple, season: int, name: str, sensitivity: float) -> Backtest:
     log, _ = load_backtests()
     return walk_forward(model_for(season, name).with_sensitivity(sensitivity), log)

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from hoopothesis.config import UPCOMING_SEASON, data_dir
+from hoopothesis.config import UPCOMING_SEASON, data_dir, published_dir
 from hoopothesis.data import clean, validate
 from hoopothesis.data.download import latest_files
 from hoopothesis.data.sources import (
@@ -66,11 +66,47 @@ def build(root: Path | None = None, as_of: date | None = None) -> dict[str, pd.D
     return tables
 
 
-def load(name: str, root: Path | None = None) -> pd.DataFrame:
-    """Read one clean table."""
+def files(name: str, root: Path | None = None) -> list[Path]:
+    """Where a table is: among the tables built here, or in the repository if none were."""
     if name not in TABLES:
         raise KeyError(f"Unknown table {name!r}. Choose from {TABLES}.")
-    path = (root or data_dir()) / "clean" / f"{name}.parquet"
-    if not path.exists():
-        raise FileNotFoundError(f"{path} not found. Run `uv run hoopothesis refresh`.")
-    return pd.read_parquet(path)
+    built = (root or data_dir()) / "clean"
+    if root is None and not built.exists():
+        return _published(name)
+    return [built / f"{name}.parquet"]
+
+
+def load(name: str, root: Path | None = None) -> pd.DataFrame:
+    """Read one clean table."""
+    paths = files(name, root)
+    for path in paths:
+        if not path.exists():
+            raise FileNotFoundError(f"{path} not found. Run `uv run hoopothesis refresh`.")
+    return pd.concat([pd.read_parquet(path) for path in paths], ignore_index=True)
+
+
+def _published(name: str) -> list[Path]:
+    return [published_dir() / f"{name}.{part}.parquet" for part in ("past", "upcoming")]
+
+
+def publish(root: Path | None = None) -> list[Path]:
+    """Copy the built tables to the repository, so the app runs without downloading anything.
+
+    The upcoming season gets its own small files, because those change with every game day.
+    Returns the files that changed.
+    """
+    changed = []
+    for name in TABLES:
+        table = load(name, root or data_dir())
+        upcoming = table["season"] >= UPCOMING_SEASON
+        parts = [table[~upcoming], table[upcoming]]
+        if not pd.concat(parts, ignore_index=True).equals(table):
+            raise ValueError(f"{name} must be sorted by season to be published.")
+        for path, part in zip(_published(name), parts, strict=True):
+            part = part.reset_index(drop=True)
+            if path.exists() and pd.read_parquet(path).equals(part):
+                continue
+            path.parent.mkdir(parents=True, exist_ok=True)
+            part.to_parquet(path, index=False)
+            changed.append(path)
+    return changed

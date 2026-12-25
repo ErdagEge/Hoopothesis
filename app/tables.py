@@ -1,41 +1,39 @@
-"""Cached access to the clean tables."""
-
-from pathlib import Path
+"""Cached access to the clean tables. Every visitor shares one copy, so never change them."""
 
 import pandas as pd
 import streamlit as st
 
-from hoopothesis.config import data_dir
 from hoopothesis.data import store
 
-
-@st.cache_data
-def _load(root: Path, modified: tuple[float, ...]) -> dict[str, pd.DataFrame]:
-    return {name: store.load(name, root) for name in store.TABLES}
+Version = tuple[tuple[str, float], ...]
 
 
-def tables_version() -> tuple[Path, tuple[float, ...]]:
+@st.cache_resource(max_entries=1)
+def _load(version: Version) -> dict[str, pd.DataFrame]:
+    return {name: store.load(name) for name in store.TABLES}
+
+
+def tables_version() -> Version:
     """Changes whenever any table does. Use it as the cache key for anything built from them."""
-    root = data_dir()
-    paths = [root / "clean" / f"{name}.parquet" for name in store.TABLES]
-    return root, tuple(path.stat().st_mtime for path in paths)
+    paths = [path.resolve() for name in store.TABLES for path in store.files(name)]
+    return tuple((str(path), path.stat().st_mtime) for path in paths)
 
 
 def load_tables() -> dict[str, pd.DataFrame]:
     """All clean tables, reloaded only when the files change."""
-    return _load(*tables_version())
+    return _load(tables_version())
 
 
-@st.cache_data
-def _player_names(root: Path, modified: tuple[float, ...]) -> pd.Series:
-    tables = _load(root, modified)
+@st.cache_resource(max_entries=1)
+def _player_names(version: Version) -> pd.Series:
+    tables = _load(version)
     seen = pd.concat([tables["player_games"][["player_id", "name"]], tables["rosters"]])
     return seen.drop_duplicates("player_id", keep="last").set_index("player_id")["name"]
 
 
 def player_names() -> pd.Series:
     """Every player's latest name, indexed by player ID."""
-    return _player_names(*tables_version())
+    return _player_names(tables_version())
 
 
 PHASES = {"Regular season": "regular", "Playoffs": "playoffs"}

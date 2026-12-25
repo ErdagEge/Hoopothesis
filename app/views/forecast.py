@@ -154,9 +154,9 @@ with st.expander("Data and method"):
         f"({parameters}). Team chances come from {about['simulated_seasons']:,} simulated seasons."
     )
     st.markdown(
-        "A job on GitHub makes a forecast every morning and saves it if anything has changed. A "
+        "A scheduled job makes a forecast every morning and saves it if anything has changed. A "
         "saved forecast is never replaced. The files are in the project's `forecasts` folder, so "
-        "its Git history shows when each one was published. Run `git pull` to get the latest."
+        "its Git history shows when each one was published."
     )
     st.markdown(
         "Game chances treat every game as if it were played on the day of the forecast. Only the "
