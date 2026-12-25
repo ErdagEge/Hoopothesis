@@ -159,6 +159,10 @@ uv run pytest -n auto
 uv run ruff check .
 ```
 
+GitHub runs both for every pull request and every merge into `main`, because `main` goes straight to
+the online app. It runs the tests twice: with the tables in `published/`, which are all the online
+app has, and with freshly downloaded data. Open a pull request, wait for both to pass, then merge.
+
 | Folder | Contents |
 |---|---|
 | `src/hoopothesis/data` | Download, clean, validate and store |

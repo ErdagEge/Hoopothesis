@@ -32,6 +32,14 @@ tests until you list what it may not import, so the decision is always made on p
 3. Add the table to `store.TABLES` and `store.build()`. It needs a `season` column and must be
    sorted by it, because the published copy keeps the upcoming season in a separate file.
 4. Add a check to `validate.py` for something you know must be true, such as a row count.
+5. Publish the new tables, and commit `published/` together with the code:
+
+   ```bash
+   uv run hoopothesis build --publish
+   ```
+
+   Do this after any change to what the tables contain. The online app only has the published ones,
+   so code that needs a new column would break it. The tests on GitHub catch that.
 
 SportsDataverse also publishes play-by-play, lineups, shots and counted possessions in the same
 format.

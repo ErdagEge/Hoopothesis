@@ -126,12 +126,8 @@ def test_a_forecast_ignores_everything_after_its_date(tables):
 
 
 @pytest.mark.realdata
-def test_the_preseason_forecast_covers_every_game(tables):
-    games = tables["games"]
-    unplayed = games[~(games["season"].eq(2027) & games["home_win"].notna())]
-    forecast = make_forecast(
-        **{**tables, "games": unplayed}, season=2027, as_of=pd.Timestamp("2027-05-01")
-    )
+def test_the_preseason_forecast_covers_every_game(preseason):
+    forecast = make_forecast(**preseason, season=2027)
     assert forecast.about["games_played"] == 0
     assert len(forecast.games) == forecast.about["games_scheduled"] == 375
     assert forecast.teams["title"].sum() == pytest.approx(1, abs=0.001)
@@ -140,43 +136,49 @@ def test_the_preseason_forecast_covers_every_game(tables):
 
 
 @pytest.mark.realdata
-def test_a_trade_before_the_season_changes_the_forecast(tables):
-    """The best player of one team moves to another, and nothing else happens."""
-    rosters = tables["rosters"].copy()
-    star = rosters["name"].eq("A'ja Wilson")
-    assert rosters.loc[star, "franchise_id"].tolist() == ["aces"]
-    rosters.loc[star, "franchise_id"] = "sun"
-    before, after = (
-        make_forecast(**{**tables, "rosters": r}, season=2027, count=500).teams.set_index("team")
-        for r in (tables["rosters"], rosters)
-    )
+def test_a_trade_before_the_season_changes_the_forecast(preseason):
+    """The best player in the league moves to the weakest team, and nothing else happens."""
+    forecast = make_forecast(**preseason, season=2027, count=500)
+    before, players = forecast.teams.set_index("team"), forecast.players
+    star = players.loc[(players["minutes"] * players["value"]).idxmax()]
+    old, new = star["team"], before["strength"].drop(star["team"]).idxmin()
+
+    rosters = preseason["rosters"].copy()
+    rosters.loc[rosters["player_id"] == star["player_id"], "franchise_id"] = new
+    traded = make_forecast(**{**preseason, "rosters": rosters}, season=2027, count=500)
+    after = traded.teams.set_index("team")
     change = after["strength"] - before["strength"]
-    assert change["sun"] > 2
-    assert change["aces"] < -2
-    assert change.drop(["sun", "aces"]).abs().max() < 0.5
-    assert after["wins"]["sun"] > before["wins"]["sun"] + 2
+    assert change[new] > 2
+    assert change[old] < -2
+    assert change.drop([old, new]).abs().max() < 0.5
+    assert after["wins"][new] > before["wins"][new] + 2
 
 
 @pytest.mark.realdata
-def test_a_forecast_records_every_player_it_counted_on(tables):
-    forecast = make_forecast(**tables, season=2027, count=50)
-    listed, rosters = forecast.players, tables["rosters"]
+def test_a_forecast_records_every_player_it_counted_on(preseason):
+    forecast = make_forecast(**preseason, season=2027, count=50)
+    listed, rosters = forecast.players, preseason["rosters"]
     pairs = [
         set(zip(table[team], table["player_id"], table["name"], strict=True))
         for table, team in ((listed, "team"), (rosters, "franchise_id"))
     ]
     assert pairs[0] == pairs[1]
-    points = (listed["minutes"] / 40 * listed["value"]).groupby(listed["team"]).sum()
-    strength = forecast.teams.set_index("team")["strength"]
-    assert points.to_numpy() == pytest.approx(strength[points.index].to_numpy(), abs=0.06)
+    # Newcomers play the minutes that nobody listed is expected to, and count the same everywhere.
+    listed = listed.assign(points=listed["minutes"] / 40 * listed["value"])
+    team = listed.groupby("team")[["minutes", "points"]].sum()
+    team["left_over"] = forecast.teams.set_index("team")["strength"] - team["points"]
+    team["open"] = (200 - team["minutes"]).where(lambda minutes: minutes > 0.1, 0) / 40
+    newcomer = (team["left_over"] * team["open"]).sum() / max((team["open"] ** 2).sum(), 1e-9)
+    assert team["left_over"].to_numpy() == pytest.approx(newcomer * team["open"], abs=0.06)
+    assert newcomer <= 0
 
 
 @pytest.mark.realdata
-def test_signing_a_player_who_will_not_play_is_still_recorded(tables, tmp_path, monkeypatch):
+def test_signing_a_player_who_will_not_play_is_still_recorded(preseason, tmp_path, monkeypatch):
     """The odds stay the same, but the archive must show who was on the team."""
     monkeypatch.setenv("HOOPOTHESIS_FORECASTS", str(tmp_path))
-    rosters = tables["rosters"]
-    monkeypatch.setattr(cli.store, "load", lambda name: {**tables, "rosters": rosters}[name])
+    rosters = preseason["rosters"]
+    monkeypatch.setattr(cli.store, "load", lambda name: {**preseason, "rosters": rosters}[name])
 
     def save_on(day: str) -> None:
         monkeypatch.setattr(cli, "_now", lambda: pd.Timestamp(f"{day}T13:00:00Z"))

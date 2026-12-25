@@ -2,6 +2,7 @@
 
 import pytest
 
+from hoopothesis.config import LAST_COMPLETED_SEASON
 from hoopothesis.data import validate
 
 pytestmark = pytest.mark.realdata
@@ -31,7 +32,9 @@ def test_efficiency_values_are_plausible(tables):
 
 
 def test_box_scores_are_nearly_complete_from_2006(tables):
-    recent = tables["team_games"].query("season >= 2006")
+    # The current season's can come in late.
+    boxes = tables["team_games"]
+    recent = boxes[boxes["season"].between(2006, LAST_COMPLETED_SEASON)]
     assert (
         recent.groupby("season")["possessions"].count().div(recent.groupby("season").size()).min()
         > 0.94
