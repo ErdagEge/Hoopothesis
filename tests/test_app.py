@@ -17,6 +17,8 @@ from hoopothesis.data import store
 from hoopothesis.forecast import make_forecast
 from hoopothesis.models import MODELS, PREFERRED
 
+from .conftest import save_tables
+
 APP = Path(__file__).parents[1] / "app"
 VIEWS = sorted(path.name for path in (APP / "views").glob("*.py"))
 
@@ -127,7 +129,7 @@ def test_matchup_probabilities_add_up(tables, season):
 
 @pytest.mark.realdata
 @pytest.mark.parametrize("season", [2027, 2026, 2006])
-def test_matchup_lists_the_players_behind_a_rating(tables, season):
+def test_matchup_lists_the_players_behind_a_rating(before_the_season, season):
     page = open_page("matchup.py")
     page.selectbox[0].set_value(season).run()
     assert not page.exception
@@ -153,9 +155,7 @@ def test_model_lab_for_every_model(tables, name):
 
 @pytest.mark.realdata
 def test_backtests_rerun_when_a_score_is_corrected(tables, tmp_path, monkeypatch):
-    (tmp_path / "clean").mkdir()
-    for name, table in tables.items():
-        table.to_parquet(tmp_path / "clean" / f"{name}.parquet", index=False)
+    save_tables(tables, tmp_path)
     monkeypatch.setenv("HOOPOTHESIS_DATA", str(tmp_path))
     before = load_backtests()[1]["Efficiency"].final.strength.copy()
 
@@ -189,17 +189,18 @@ def test_simulator_replays_a_season_to_its_real_end(tables):
 
 
 @pytest.mark.realdata
-def test_simulator_what_if_controls(tables):
+def test_simulator_what_if_controls(before_the_season):
     page = open_page("simulator.py")
     unchanged = page.dataframe[0].value
     assert "title_change" not in unchanged
 
-    page.multiselect(key="teams-2027").set_value(["dream"]).run()
+    favorite = unchanged["title"].idxmax()
+    page.multiselect(key="teams-2027").set_value([favorite]).run()
     assert not page.exception
     changed = page.dataframe[0].value
     # Three points worse per game, by default.
-    assert changed.loc["dream", "title_change"] < -3
-    assert changed.loc["dream", "playoffs_change"] < -3
+    assert changed.loc[favorite, "title_change"] < -3
+    assert changed.loc[favorite, "playoffs_change"] < -3
     assert changed["title_change"].sum() == pytest.approx(0, abs=0.01)
 
     page.multiselect(key="teams-2027").set_value([])

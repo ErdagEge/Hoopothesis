@@ -3,6 +3,8 @@ import pytest
 
 from hoopothesis.data import store
 
+from .conftest import save_tables
+
 pytestmark = pytest.mark.realdata
 
 
@@ -13,9 +15,7 @@ def published(tables, tmp_path, monkeypatch):
     monkeypatch.setenv("HOOPOTHESIS_PUBLISHED", str(tmp_path / "published"))
 
     def publish(changed: dict[str, pd.DataFrame]) -> list[str]:
-        (tmp_path / "built" / "clean").mkdir(parents=True, exist_ok=True)
-        for name, table in {**tables, **changed}.items():
-            table.to_parquet(tmp_path / "built" / "clean" / f"{name}.parquet", index=False)
+        save_tables({**tables, **changed}, tmp_path / "built")
         return sorted(path.name for path in store.publish(tmp_path / "built"))
 
     return publish
@@ -39,8 +39,7 @@ def test_only_files_with_changes_are_published_again(tables, published):
 def test_tables_built_here_come_first(tables, published, tmp_path, monkeypatch):
     published({"games": tables["games"].head(10)})
     assert len(store.load("games")) == 10
-    (tmp_path / "newer" / "clean").mkdir(parents=True)
-    tables["games"].to_parquet(tmp_path / "newer" / "clean" / "games.parquet")
+    save_tables(tables, tmp_path / "newer")
     monkeypatch.setenv("HOOPOTHESIS_DATA", str(tmp_path / "newer"))
     assert len(store.load("games")) == len(tables["games"])
 

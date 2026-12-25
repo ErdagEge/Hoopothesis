@@ -1,0 +1,44 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    # The daily job's own commits don't start this, because GitHub ignores pushes made by jobs.
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: With ${{ matrix.data }} data
+    strategy:
+      fail-fast: false
+      matrix:
+        # published: the tables in the repository, which are all the online app has.
+        # fresh: downloaded and rebuilt here, which also tests the data code.
+        data: [published, fresh]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # Tests already run side by side, so each one should stick to a single thread.
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Check the code style
+        if: matrix.data == 'published'
+        run: |
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .
+      - name: Download the data and build the tables
+        if: matrix.data == 'fresh'
+        run: uv run --locked hoopothesis refresh
+      - name: Run the tests
+        run: uv run --locked pytest -n auto -rs

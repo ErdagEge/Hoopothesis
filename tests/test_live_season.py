@@ -58,6 +58,10 @@ def postpone(event: dict) -> None:
 def midseason(tmp_path_factory, tables):
     """A data folder in which games before today are over, and so is one of today's."""
     root, real = tmp_path_factory.mktemp("live"), data_dir().resolve() / "raw"
+    try:
+        schedule = latest_files(real, UPCOMING_SCHEDULE, date(2027, 4, 1))
+    except FileNotFoundError:
+        pytest.skip("needs raw files from before the season (`uv run hoopothesis refresh`)")
     (root / "raw").mkdir()
     for dataset in (SCHEDULES, TEAM_BOXES, ROSTERS):
         (root / "raw" / dataset.name).symlink_to(real / dataset.name)
@@ -68,7 +72,7 @@ def midseason(tmp_path_factory, tables):
             (boxes / folder.name).symlink_to(folder)
     rng = np.random.default_rng(0)
     today = []
-    for path in latest_files(real, UPCOMING_SCHEDULE, date(2027, 4, 1)):
+    for path in schedule:
         payload = json.loads(path.read_text())
         for event in payload["events"]:
             tipoff = pd.Timestamp(event["date"]).tz_convert("America/New_York").tz_localize(None)
@@ -104,18 +108,20 @@ def midseason(tmp_path_factory, tables):
     return root
 
 
-def player_boxes(tables: dict[str, pd.DataFrame], before: pd.Timestamp) -> pd.DataFrame:
-    """Raw box scores in which everyone on today's rosters plays the same, except one player.
+def leaver(tables: dict[str, pd.DataFrame]) -> pd.Series:
+    """The player who leaves the Lynx after their first ten games."""
+    return tables["rosters"].query("franchise_id == 'lynx'").iloc[0]
 
-    Napheesa Collier leaves the Lynx after their first ten games.
-    """
+
+def player_boxes(tables: dict[str, pd.DataFrame], before: pd.Timestamp) -> pd.DataFrame:
+    """Raw box scores in which everyone on today's rosters plays the same, except the leaver."""
     games = tables["games"].query("season == @UPCOMING_SEASON and status == 'final'")
     games = games[games["date"] < before]
     sides = [games.assign(franchise_id=games[side]) for side in ("home", "away")]
     listed = pd.concat(sides).sort_values("date")[["game_id", "franchise_id"]]
     listed["game_number"] = listed.groupby("franchise_id").cumcount()
     listed = listed.merge(tables["rosters"], on="franchise_id")
-    left = listed["name"].eq("Napheesa Collier") & listed["game_number"].ge(10)
+    left = listed["player_id"].eq(leaver(tables)["player_id"]) & listed["game_number"].ge(10)
     listed = listed[~left]
     teams = team_seasons().query("season == @UPCOMING_SEASON").set_index("franchise_id")
     raw = pd.DataFrame(0, index=listed.index, columns=clean.RAW_PLAYER_COLUMNS)
@@ -175,9 +181,9 @@ def test_a_player_who_left_no_longer_counts(midseason):
     log = prepare(**tables)
     backtest = walk_forward(model_for(UPCOMING_SEASON, PREFERRED.name), log)
     boxes = tables["player_games"].query("season == @UPCOMING_SEASON")
-    collier = tables["rosters"].set_index("name").at["Napheesa Collier", "player_id"]
-    number = log.players.searchsorted(collier)
-    last = boxes.loc[boxes["player_id"] == collier, "date"].max()
+    left = leaver(tables)["player_id"]
+    number = log.players.searchsorted(left)
+    last = boxes.loc[boxes["player_id"] == left, "date"].max()
     assert number in backtest.ratings_on(UPCOMING_SEASON, last).players.player
     assert number not in backtest.ratings_on(UPCOMING_SEASON, None).players.player
 
@@ -225,9 +231,10 @@ def test_daily_forecasts_build_up_and_are_never_replaced(live, midseason, monkey
     assert about["games_played"] == played.sum()
     assert about["results_through"] == "2027-07-15"
     assert set(tables["games"]["game_id"]) == set(games.loc[~played, "game_id"])
-    listed = tables["players"].groupby("team")["name"].agg(set)
+    listed = tables["players"].groupby("team")["player_id"].agg(set)
     assert set(listed.index) == set(games["home"])
-    assert "Napheesa Collier" not in listed["lynx"]  # she left in June
+    left = leaver({"rosters": store.load("rosters", midseason)})["player_id"]
+    assert left not in listed["lynx"]
 
     saved = {path: path.read_bytes() for path in live.rglob("*.*") if path.is_file()}
     cli.main(["daily", "--no-download"])
@@ -236,6 +243,14 @@ def test_daily_forecasts_build_up_and_are_never_replaced(live, midseason, monkey
     cli.main(["daily", "--no-download"])
     assert "Nothing has changed since the forecast of 2027-07-15" in capsys.readouterr().out
     assert saved == {path: path.read_bytes() for path in live.rglob("*.*") if path.is_file()}
+
+
+def test_rebuilt_tables_can_be_published(live, midseason, monkeypatch):
+    monkeypatch.setenv("HOOPOTHESIS_PUBLISHED", str(live / "published"))
+    cli.main(["build", "--publish"])
+    monkeypatch.setenv("HOOPOTHESIS_DATA", str(live / "missing"))
+    for name in store.TABLES:
+        pd.testing.assert_frame_equal(store.load(name), store.load(name, midseason))
 
 
 @pytest.mark.parametrize("view", VIEWS)

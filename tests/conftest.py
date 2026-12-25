@@ -1,7 +1,11 @@
+import os
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
 
+from hoopothesis.config import UPCOMING_SEASON
 from hoopothesis.data import store
 
 LYNX, STORM, SUN, ACES, MYSTICS, COMETS = 8, 14, 18, 17, 16, 4
@@ -112,4 +116,38 @@ def tables() -> dict[str, pd.DataFrame]:
     try:
         return {name: store.load(name) for name in store.TABLES}
     except FileNotFoundError:
+        if "CI" in os.environ:
+            raise  # on GitHub, skipping would hide that the online app has no data
         pytest.skip("run `uv run hoopothesis refresh` to enable tests on real data")
+
+
+@pytest.fixture(scope="session")
+def preseason(tables) -> dict[str, pd.DataFrame]:
+    """The real tables without results from the upcoming season.
+
+    Tests that expect certain numbers use these, so they don't fail once the season starts.
+    """
+    games = tables["games"].copy()
+    upcoming = games["season"] == UPCOMING_SEASON
+    results = ["home_score", "away_score", "overtimes", "home_margin", "home_win"]
+    games.loc[upcoming, results] = pd.NA
+    games.loc[upcoming, "status"] = "scheduled"
+    played = {
+        name: tables[name].query("season < @UPCOMING_SEASON").reset_index(drop=True)
+        for name in ("team_games", "player_games")
+    }
+    return {**tables, "games": games, **played}
+
+
+def save_tables(tables: dict[str, pd.DataFrame], root: Path) -> None:
+    """Write tables where the project looks for the ones built on this computer."""
+    (root / "clean").mkdir(parents=True, exist_ok=True)
+    for name, table in tables.items():
+        table.to_parquet(root / "clean" / f"{name}.parquet", index=False)
+
+
+@pytest.fixture
+def before_the_season(preseason, tmp_path, monkeypatch) -> None:
+    """Point the app at the preseason tables."""
+    save_tables(preseason, tmp_path)
+    monkeypatch.setenv("HOOPOTHESIS_DATA", str(tmp_path))
