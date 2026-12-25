@@ -74,6 +74,7 @@ class Players(Model):
         self._usual = np.full(len(known), NEWCOMER_MINUTES)
         self._usual[known] = self._past_minutes[known] / self._past_games[known]
         self._roster, self._settled = self.rosters.players.copy(), self.rosters.settled.copy()
+        self._roster[~self.active] = -1
         self._add(self._roster[self._roster >= 0])
 
     def _review_season(self) -> None:

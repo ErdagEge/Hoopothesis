@@ -1,0 +1,42 @@
+name: Daily forecast
+
+on:
+  schedule:
+    # 8:17 in New York in summer, 7:17 in winter. Last night's box scores are usually in by
+    # then, and the first game of a day never starts before noon.
+    - cron: "17 12 * * *"
+    # A second try, for days when the first one failed or GitHub skipped it. Otherwise it finds
+    # today's forecast and stops.
+    - cron: "17 14 * * *"
+  workflow_dispatch:
+
+# The job may add commits to this repository, and nothing else.
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-forecast
+
+jobs:
+  forecast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Actions are pinned to exact commits, because this job can push.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Save today's forecast
+        run: uv run --locked --no-dev hoopothesis daily
+      - name: Publish it
+        run: |
+          git add forecasts
+          if git diff --cached --quiet; then
+            echo "No new forecast to publish."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Save the forecast of $(TZ=America/New_York date +%F)"
+          git push || (git pull --rebase && git push)

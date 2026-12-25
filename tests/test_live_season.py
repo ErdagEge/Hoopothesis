@@ -225,6 +225,9 @@ def test_daily_forecasts_build_up_and_are_never_replaced(live, midseason, monkey
     assert about["games_played"] == played.sum()
     assert about["results_through"] == "2027-07-15"
     assert set(tables["games"]["game_id"]) == set(games.loc[~played, "game_id"])
+    listed = tables["players"].groupby("team")["name"].agg(set)
+    assert set(listed.index) == set(games["home"])
+    assert "Napheesa Collier" not in listed["lynx"]  # she left in June
 
     saved = {path: path.read_bytes() for path in live.rglob("*.*") if path.is_file()}
     cli.main(["daily", "--no-download"])
@@ -249,7 +252,7 @@ def test_the_forecast_page_scores_saved_forecasts(live, midseason, monkeypatch):
         UPCOMING_SEASON,
         pd.Timestamp("2027-05-01"),
         {"made_at": "2027-05-01T12:00:00Z", **before.about},
-        {"teams": before.teams, "games": before.games},
+        before.tables,
     )
     on(monkeypatch, TODAY)
     cli.main(["daily", "--no-download"])

@@ -54,7 +54,7 @@ Dependencies run one way:
 
 The 2027 schedule was checked: 375 games, 25 home and 25 away for every team. The ESPN endpoints are undocumented, so each response is saved and the app always reads the local copy. ESPN only offers today's rosters, so the tables can't be rebuilt as of a day before 2026-12-25, when the first ones were saved.
 
-**During the season**, `hoopothesis daily` downloads the schedule and results again, rebuilds the tables and saves a forecast. If a download or a check fails, it stops and keeps the last good tables. Box scores can arrive days after a result, and a forecast doesn't wait for them.
+**Every morning**, a GitHub job (`.github/workflows/daily-forecast.yml`) runs `hoopothesis daily`, which downloads the schedule and results again, rebuilds the tables and saves a forecast. If a download or a check fails, it stops and keeps the last good tables. Box scores can arrive days after a result, and a forecast doesn't wait for them.
 
 ESPN's own files for 2026 were run through the same code as a rehearsal. The result matched the wehoop tables exactly: 354 games, with no difference in any column.
 
@@ -318,7 +318,9 @@ Playoff scores start in 2016, when teams stopped qualifying by conference.
 - **Little changed.** The wider margins of 2025-2026 moved the noise by only 0.1 points, because 15 earlier seasons outweigh them. If 2027 margins are as spread out as in those two seasons, its ranges will again be slightly too narrow.
 - **How many past seasons to learn from hardly matters.** Fitting on the last 3, 5, 8, 12 or all seasons gave almost the same average surprise per game on 2016-2026 (3.952 to 3.954). All seasons are used because that is the most stable choice.
 
-**The forecast archive.** Each forecast is a dated folder, `forecasts/2027/<date>/`, with the settings, the team chances and the chances for every unplayed game. It is never replaced, and nothing is saved on a day when nothing changed. The files are plain text in Git, so the commit history shows when each one was published. A date only becomes independent evidence once the forecast is pushed.
+**The forecast archive.** Each forecast is a dated folder, `forecasts/2027/<date>/`, with the settings, the team chances, the chances for every unplayed game and, since phase 6, every team's players. ESPN only offers today's rosters, so that last file is the lasting record of who was on each team. A forecast is never replaced, and nothing is saved on a day when nothing changed. The files are plain text in Git, so the commit history shows when each one was published. A date only becomes independent evidence once the forecast is pushed.
+
+**The daily job.** GitHub runs it at 12:17 and 14:17 UTC, which is 8:17 and 10:17 in New York during the season. In 2026 the box-score files were usually updated by 6:30 there, and no 2027 game starts before noon. The second run is a second try, because GitHub can delay or drop scheduled jobs when it is busy. It stops if the day already has a forecast. Each run starts from an empty checkout and downloads everything, so nothing on any one computer is needed. Forecasts came out identical after rounding errors were added on purpose, so running on different machines doesn't create false changes. Two short runs a day fit well within the computing that GitHub's free plan includes for private repositories ($12 a month in December 2026, at $0.006 per Linux minute).
 
 **The track record.** Each finished game is scored with the last forecast saved on or before its date, against the home-court baseline. Forfeits don't count, as in the backtest. Replaying 2026 mornings this way gives the same predictions as the backtest.
 
@@ -405,5 +407,6 @@ The backtester comes before the models so that no model is judged by eye.
 | Offseason roster changes make preseason ratings stale | The Players model follows ESPN's current rosters and adds doubt until they are final; teams can be adjusted by hand |
 | ESPN is slow to list a signing or trade | The forecast is only as current as ESPN's rosters. Every download is kept, so a forecast can be checked against what was known |
 | Season odds are overconfident | Win-total coverage is tracked in Model Lab and the simulator allows for later change; both were refitted for 2027 and need refitting before each new season. Ranges were too narrow on 2025-2026, so watch this in 2027 |
+| The daily job stops without anyone noticing | GitHub can email the owner when a run fails, if that is turned on in their notification settings. A missed day can't be made up, but the track record then uses the last forecast before each game |
 | Free sources change or disappear | Dated local snapshots; the app never reads from the network |
 | Tiebreaker details are wrong or change | Rules are isolated in `league/` and follow the WNBA standings page; check that page again before each season |
