@@ -69,6 +69,35 @@ def test_scheduled_games_are_predicted_but_teach_nothing():
     assert all((m == mornings[0]).all() for m in mornings)
 
 
+def test_a_day_can_be_half_finished():
+    tables = simulated_tables(league(), rounds=20)
+    games = tables["games"]
+    today = games["date"].iloc[60]
+    is_today = games["date"].eq(today)
+    waiting = games[is_today].index[3:]
+    later = games["date"] > today
+    games[["home_score", "away_score"]] = games[["home_score", "away_score"]].astype("Int64")
+
+    def run(unplayed):
+        copy = games.copy()
+        copy.loc[unplayed, ["home_score", "away_score"]] = pd.NA
+        copy.loc[unplayed, "status"] = "scheduled"
+        return walk_forward(MODELS["Elo"](), prepare(**{**tables, "games": copy}))
+
+    half, none = run(later | games.index.isin(waiting)), run(later | is_today)
+    # The day's own predictions are the same, but only teams that finished have new ratings.
+    same = ["expected_margin", "home_win_probability"]
+    pd.testing.assert_frame_equal(
+        half.predictions.loc[is_today, same], none.predictions.loc[is_today, same]
+    )
+    names = np.unique(games[["home", "away"]].to_numpy(dtype=str))
+    idle = np.isin(names, games.loc[waiting, ["home", "away"]].to_numpy(dtype=str))
+    changed = ~np.isclose(np.diff(half.final.strength), np.diff(none.final.strength))
+    assert changed.any()
+    gaps = [r.final.strength[idle] - r.final.strength[idle][0] for r in (half, none)]
+    assert gaps[0] == pytest.approx(gaps[1])
+
+
 def test_tuning_never_sees_later_seasons():
     log = prepare(**simulated_tables(league(3), rounds=5))
     assert {day.season for day in log.before(2012).days} == {2010, 2011}

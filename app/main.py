@@ -9,6 +9,7 @@ from tables import load_tables
 PAGES = [
     st.Page("views/teams.py", title="Team ratings", default=True),
     st.Page("views/matchup.py", title="Matchup"),
+    st.Page("views/simulator.py", title="Season simulator"),
     st.Page("views/standings.py", title="Standings and playoffs"),
     st.Page("views/franchises.py", title="Franchise history"),
     st.Page("views/trends.py", title="League trends"),

@@ -14,11 +14,16 @@ def _load(root: Path, modified: tuple[float, ...]) -> dict[str, pd.DataFrame]:
     return {name: store.load(name, root) for name in store.TABLES}
 
 
-def load_tables() -> dict[str, pd.DataFrame]:
-    """All clean tables, reloaded only when the files change."""
+def tables_version() -> tuple[Path, tuple[float, ...]]:
+    """Changes whenever any table does. Use it as the cache key for anything built from them."""
     root = data_dir()
     paths = [root / "clean" / f"{name}.parquet" for name in store.TABLES]
-    return _load(root, tuple(path.stat().st_mtime for path in paths))
+    return root, tuple(path.stat().st_mtime for path in paths)
+
+
+def load_tables() -> dict[str, pd.DataFrame]:
+    """All clean tables, reloaded only when the files change."""
+    return _load(*tables_version())
 
 
 PHASES = {"Regular season": "regular", "Playoffs": "playoffs"}

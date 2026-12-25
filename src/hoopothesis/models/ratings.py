@@ -33,13 +33,15 @@ class Elo(Model):
     """Ratings move after every game, by more for surprising and one-sided results."""
 
     carry: float = 0.51
-    preseason_sd: float = 2.7
+    preseason_sd: float = 4.1
     noise: float = 11.7
-    k: float = 31.7
+    k: float = 31.6
+    settled_sd: float = 2.5  # doubt that remains however many games are played, in points
 
     name: ClassVar[str] = "Elo"
-    # Elo can't tell a random game from its own error, so it borrows the Efficiency model's noise.
-    fixed: ClassVar[tuple[str, ...]] = ("noise",)
+    # Elo can't tell a random game from its own error, so it borrows these from Efficiency.
+    fixed: ClassVar[tuple[str, ...]] = ("noise", "preseason_sd")
+    reacts_through: ClassVar[str] = "k"
 
     @property
     def elo_per_point(self) -> float:
@@ -63,8 +65,8 @@ class Elo(Model):
         np.add.at(self._elo, slate.away, -change)
 
     def estimate(self) -> tuple[np.ndarray, np.ndarray]:
-        # Every game moves Elo by a similar amount, so its doubt never shrinks during a season.
-        doubt = np.full(len(self._elo), self.preseason_sd**2)
+        # Every game moves Elo by a similar amount, so its doubt stops shrinking at some point.
+        doubt = np.maximum(self.covariance_from_games_played().diagonal(), self.settled_sd**2)
         return (self._elo - 1500) / self.elo_per_point, np.diag(doubt)
 
 

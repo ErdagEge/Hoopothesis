@@ -9,14 +9,20 @@ SOURCE = Path(__file__).parents[1] / "src" / "hoopothesis"
 INTERFACE = {"streamlit", "plotly", "dash", "fastapi"}
 OUTSIDE_WORLD = {"httpx", "requests", "urllib", "pathlib", "os"}
 
-LATER = ("models", "evaluate")
+LATER = ("models", "evaluate", "sim")
 
 # What each package may not import. Add new packages here as they arrive.
 FORBIDDEN = {
     "data": INTERFACE | {f"hoopothesis.{name}" for name in ("analysis", "league", *LATER)},
     "analysis": INTERFACE | OUTSIDE_WORLD | {"hoopothesis.data"},
     "league": INTERFACE | OUTSIDE_WORLD | {"hoopothesis.data", "hoopothesis.analysis"},
-    "models": INTERFACE | OUTSIDE_WORLD | {"hoopothesis.data", "hoopothesis.evaluate"},
+    "models": INTERFACE
+    | OUTSIDE_WORLD
+    | {"hoopothesis.data", "hoopothesis.evaluate", "hoopothesis.sim"},
+    # The simulator takes ratings from any model, so it may not name a specific one.
+    "sim": INTERFACE
+    | OUTSIDE_WORLD
+    | {"hoopothesis.data", "hoopothesis.evaluate", "hoopothesis.models.ratings"},
     # Backtests must work with any model, so they may not name a specific one.
     "evaluate": INTERFACE | OUTSIDE_WORLD | {"hoopothesis.data", "hoopothesis.models.ratings"},
 }
