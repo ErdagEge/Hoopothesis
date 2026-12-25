@@ -2,10 +2,11 @@
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import minimize_scalar
 
 from hoopothesis.evaluate.backtest import Backtest, GameLog
 from hoopothesis.league.playoffs import FIRST_LEAGUE_WIDE_SEASON, playoff_format
-from hoopothesis.sim import season_state, simulate
+from hoopothesis.sim import SEASON_CHANGE_SD, season_state, simulate
 
 # Shares of the regular season already played when each forecast is made.
 CHECKPOINTS = (0.0, 0.25, 0.5, 0.75)
@@ -28,6 +29,7 @@ def season_forecasts(
     last: int,
     *,
     count: int = 4000,
+    season_change: float = SEASON_CHANGE_SD,
 ) -> pd.DataFrame:
     """One row per season, checkpoint and team, with the forecast and what really happened.
 
@@ -47,7 +49,9 @@ def season_forecasts(
             date = checkpoint_date(played, share)
             state = season_state(played, as_of=date)
             ratings = backtest.ratings[date].subset(log.numbers(state.teams))
-            result = simulate(state, ratings, rules, count=count, seed=season)
+            result = simulate(
+                state, ratings, rules, count=count, seed=season, season_change=season_change
+            )
             wins = actual.wins[0]
             table = pd.DataFrame(
                 {
@@ -104,3 +108,19 @@ def season_scores(forecasts: pd.DataFrame) -> pd.DataFrame:
             }
         )
     return pd.DataFrame(rows)
+
+
+def tune_season_change(
+    backtest: Backtest, log: GameLog, games: pd.DataFrame, first: int, last: int
+) -> float:
+    """How much teams change after a forecast, in points, judged by their final win totals."""
+
+    def surprise(season_change: float) -> float:
+        table = season_forecasts(
+            backtest, log, games, first, last, count=2000, season_change=season_change
+        )
+        miss = (table["wins"] - table["expected_wins"]) / table["wins_sd"]
+        return float((miss**2 / 2 + np.log(table["wins_sd"])).mean())
+
+    best = minimize_scalar(surprise, bounds=(0, 5), method="bounded", options={"xatol": 0.05})
+    return float(best.x)

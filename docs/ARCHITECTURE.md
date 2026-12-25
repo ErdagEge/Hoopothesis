@@ -1,6 +1,6 @@
 # Hoopothesis: Architecture and Build Plan
 
-Status: phases 1 (data and league explorer), 2 (league rules), 3 (models and evaluation) and 4 (simulator) are built. Phases 5 and 6 are planned.
+Status: phases 1 (data and league explorer), 2 (league rules), 3 (models and evaluation), 4 (simulator) and 5 (2027 forecast) are built. Phase 6 is a list of possible extensions.
 
 ## 1. Scope
 
@@ -24,16 +24,19 @@ src/hoopothesis/
   models/     team-strength models behind one shared interface     built
   evaluate/   backtests, metrics, calibration, tuning              built
   sim/        season and playoff Monte Carlo, scenarios            built
+  forecast/   settings for real forecasts, making and scoring them built
 app/          Streamlit pages: display and controls only           built
 data/         raw/ (dated snapshots), clean/ (Parquet), not in git
+forecasts/    one folder per saved forecast, kept in git
 tests/
 ```
 
 Dependencies run one way:
 
 - `app` may import everything; nothing imports `app`.
-- `analysis`, `league`, `models`, `evaluate` and `sim` never touch the network or the file system. They receive tables and return results.
+- `analysis`, `league`, `models`, `evaluate`, `sim` and `forecast` never touch the network or the file system. They receive tables and return results.
 - `evaluate` and `sim` know the model interface, never a specific model.
+- `forecast` sits on top of `models`, `evaluate` and `sim`. Only the app and the command line use it.
 
 `tests/test_architecture.py` enforces this, so swapping Streamlit for FastAPI later only replaces `app/`.
 
@@ -49,6 +52,10 @@ Dependencies run one way:
 | 2027 schedule | ESPN scoreboard endpoint, one request per month (`dates=202705`) |
 
 The 2027 schedule was checked: 375 games, 25 home and 25 away for every team. The ESPN endpoint is undocumented, so each response is saved and the app always reads the local copy.
+
+**During the season**, `hoopothesis daily` downloads the schedule and results again, rebuilds the tables and saves a forecast. If a download or a check fails, it stops and keeps the last good tables.
+
+ESPN's own files for 2026 were run through the same code as a rehearsal. The result matched the wehoop tables exactly: 354 games, with no difference in any column.
 
 ### Clean tables
 
@@ -91,7 +98,10 @@ Each one gets an explicit cleaning rule and a test.
 | One 2011 game (CHI at IND, June 4) appears twice | Remove duplicates by date, teams and score |
 | A 2018 forfeit (LV at WSH, Aug. 3) has a 0-0 score and no winner | Count as a Washington win; exclude from ratings |
 | 2020 was played at a single site but isn't flagged neutral | Override to neutral |
-| Postponed games stay in the file | Filter by status |
+| Postponed games stay in the file | Filter by status. During a season, the game count may be short by the number of games called off, and by no more |
+| Playoff games are listed before their teams are known, with negative team IDs | Leave them out until both teams are set |
+| 2027 box scores and late schedule months don't exist yet | A missing file is allowed for those only; any other missing file is an error |
+| ESPN's schedule files change constantly because they include ticket prices | Ignore the ticket fields when deciding whether to keep a new snapshot |
 | Some box scores cover only part of a game, and one is all zeros | Use a box score only if its made shots add up to the final score. Coverage is 73%, 88% and 92% in 2003-2005 and at least 94% after |
 | Three box scores have negative team turnovers | Use the player total instead |
 | 2003-2005 used 20-minute halves and a 30-second shot clock | Pace and efficiency models start in 2006; score-only models start in 2003 |
@@ -158,7 +168,7 @@ For each simulated season:
 
 **Replays:** a forecast can start from any morning of a past season. Later results are hidden, and playoff series continue from their score that day.
 
-**Allowance for change:** ratings describe a team today, but injuries, trades and form move it afterwards. Without an allowance, win ranges were slightly too narrow. The value was fitted to win totals from 2010-2021, where anything from 1.5 to 2 points did about equally well.
+**Allowance for change:** ratings describe a team today, but injuries, trades and form move it afterwards. Without an allowance, win ranges were slightly too narrow. The value was fitted to win totals from 2010-2021, where anything from 1.5 to 2 points did about equally well. The 2027 forecast uses 2.0, refitted through 2026.
 
 ### Tiebreakers
 
@@ -239,8 +249,7 @@ Brier score, where lower is better:
 - **Efficiency is the default.** It led on 2010-2021 and 2022-2024. Its error was 1.0% lower than Elo's on 2010-2021 (95% interval 0.3% to 1.7%) and 1.3% lower on 2022-2024 (-0.2% to 2.7%). It also estimates its own uncertainty, which the simulator needs.
 - **The final check didn't confirm that lead.** Elo was 0.5% better on 2025-2026, well within noise. Treat the two as equally good. The default stays, because changing it now would turn the final check into another round of choosing.
 - **Pace adjustment is worth little.** Efficiency with plain margins had a 0.08% higher Brier score on 2010-2021.
-- **Win probabilities are well calibrated** on 2025-2026, but actual margins were about 9% more spread out than predicted. Refit the noise on all seasons before forecasting 2027.
-
+- **Win probabilities are well calibrated** on 2025-2026, but actual margins were about 9% more spread out than predicted. Phase 5 refitted the noise for 2027.
 - **Elo's row was scored twice.** Phase 4 changed how unsure Elo is about each team, because its preseason win ranges were too narrow in 2010-2024. Its 2025-2026 score is therefore not a first look, though it barely moved (0.2101 before).
 
 ### Phase 4 results
@@ -260,19 +269,40 @@ Range columns count how often the real win total fell inside the 80% range shown
 Playoff scores start in 2016, when teams stopped qualifying by conference.
 
 - **Ranges are honest on 2010-2024**, holding 85% on average against 86% expected. Those seasons were used to set or check the allowance.
-- **They were slightly too narrow on 2025-2026**, holding 80% on average against 85% expected. With 28 team-seasons that could be chance. Margins were also more spread out than predicted in those seasons, so refit the noise and the allowance together before forecasting 2027.
+- **They were slightly too narrow on 2025-2026**, holding 80% on average against 85% expected. With 28 team-seasons that could be chance. Margins were also more spread out than predicted in those seasons, so phase 5 refitted the noise and the allowance together for 2027.
 - **Preseason playoff odds are only modestly better than guessing.** They improve quickly once games are played.
+
+### Phase 5 results
+
+**Two sets of parameters.** Past seasons keep the values fitted on 2010-2021, so their scores stay honest. The 2027 forecast uses values refitted on 2010-2026 with `hoopothesis tune --forecast`. A test checks that no past season gets the refitted values.
+
+| Efficiency | Fitted through 2021 | Fitted through 2026 |
+|---|---|---|
+| Share of last season's strength kept | 0.55 | 0.55 |
+| Doubt about a team before the season (points) | 4.1 | 4.2 |
+| Randomness of one game (points) | 11.7 | 11.8 |
+| Allowance for later change (points) | 1.75 | 2.0 |
+
+- **Little changed.** The wider margins of 2025-2026 moved the noise by only 0.1 points, because 15 earlier seasons outweigh them. If 2027 margins are as spread out as in those two seasons, its ranges will again be slightly too narrow.
+- **How many past seasons to learn from hardly matters.** Fitting on the last 3, 5, 8, 12 or all seasons gave almost the same average surprise per game on 2016-2026 (3.952 to 3.954). All seasons are used because that is the most stable choice.
+
+**The forecast archive.** Each forecast is a dated folder, `forecasts/2027/<date>/`, with the settings, the team chances and the chances for every unplayed game. It is never replaced, and nothing is saved on a day when nothing changed. The files are plain text in Git, so the commit history shows when each one was published. A date only becomes independent evidence once the forecast is pushed.
+
+**The track record.** Each finished game is scored with the last forecast saved on or before its date, against the home-court baseline. Replaying 2026 mornings this way gives the same predictions as the backtest.
+
+**Check for 2027.** The first forecast was saved on 2026-12-25, before the season's first game on 2027-05-07.
 
 ## 7. App pages
 
 | Page | Purpose |
 |---|---|
-| League Explorer | Margins, pace, efficiency, home advantage and rest trends |
+| Team ratings, Franchise history, League trends | Margins, pace, efficiency, home advantage and rest trends |
 | Standings and playoffs | Final standings, how each tie was broken, and playoff results |
 | Matchup | Win probability for any two teams, with a point-by-point breakdown |
 | Season simulator | Playoff, seed and title odds for 2016-2027, from any date, with what-if changes marked against the original forecast |
-| Model Lab | Backtests, calibration, season-long forecasts and model comparison |
-| Methods | Formulas, assumptions and known limits |
+| 2027 forecast | Every saved forecast, how the chances moved, and a live track record against the baseline |
+| Model lab | Backtests, calibration, season-long forecasts and model comparison |
+| Methods | Formulas, fitted parameters, assumptions and known limits |
 
 ## 8. Build plan
 
@@ -284,7 +314,7 @@ Each phase ends with something usable and a clear finish line.
 | **2. League rules** (done) | Standings, tiebreakers, bracket formats | Playoff seeding for 2016-2026 is reproduced; hand-written cases cover the untested rules |
 | **3. Models and evaluation** (done) | Backtester first, then Elo, efficiency, Pythagorean, Bradley-Terry; Matchup and Model Lab pages | The leakage test passes; every model is scored against the baseline |
 | **4. Simulator** (done) | Season and playoff simulation, scenarios, Simulator page | The 2026 replay completes with checked season-level calibration; 10,000 seasons run in under 2 seconds |
-| **5. 2027 forecast** | Daily refresh command, dated forecast archive, Methods page | A preseason 2027 forecast is saved before May 7 |
+| **5. 2027 forecast** (done) | Daily refresh command, dated forecast archive, Methods page | A preseason 2027 forecast is saved before May 7 |
 | **6. Extensions** | One at a time: GLM, Kalman filter, Bayesian model, player-based strength, in-game model | It beats the current best model under section 6 |
 
 The backtester comes before the models so that no model is judged by eye.
@@ -294,6 +324,6 @@ The backtester comes before the models so that no model is judged by eye.
 | Risk | Response |
 |---|---|
 | Offseason roster changes make preseason ratings stale | Wide preseason uncertainty and manual team adjustments; player-based strength is the leading extension |
-| Season odds are overconfident | Win-total coverage is tracked in Model Lab and the simulator allows for later change; refit both before each forecast |
+| Season odds are overconfident | Win-total coverage is tracked in Model Lab and the simulator allows for later change; both were refitted for 2027 and need refitting before each new season |
 | Free sources change or disappear | Dated local snapshots; the app never reads from the network |
 | Tiebreaker details are wrong or change | Rules are isolated in `league/` and follow the WNBA standings page; check that page again before each season |

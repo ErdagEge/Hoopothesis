@@ -31,6 +31,14 @@ class GameLog:
         """Each franchise's position in the ratings."""
         return np.searchsorted(self.franchises, franchise_ids)
 
+    def mornings(self, season: int) -> list[pd.Timestamp]:
+        """A season's game days so far, and the next one."""
+        days = [day for day in self.days if day.season == season]
+        played = [~np.isnan(self.results.home_points[day.rows]).all() for day in days]
+        started = np.flatnonzero(played)
+        shown = started[-1] + 2 if len(started) else 1
+        return [day.date for day in days[:shown]]
+
     def before(self, season: int) -> "GameLog":
         """The same log without a season and everything after it."""
         days = [day for day in self.days if day.season < season]

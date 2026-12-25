@@ -13,44 +13,11 @@ PERIODS = {
     "Final check": (tuning.CHECK_FIRST, tuning.CHECK_LAST),
     "Tuning": (tuning.TUNE_FIRST, tuning.TUNE_LAST),
 }
-FORMULAS = {
-    "Elo": (
-        r"R \leftarrow R + K \cdot \frac{(|m| + 3)^{0.8}}{7.5 + 0.006\,d} \cdot (W - E)"
-        r"\qquad E = \frac{1}{1 + 10^{-\text{gap}/400}}",
-        "After each game the winner takes rating points from the loser. The change is bigger "
-        "when the result was a surprise ($W - E$) and when the margin $m$ was large. $d$ is the "
-        "winner's rating lead before the game, which stops strong teams from running away.",
-    ),
-    "Efficiency": (
-        r"m_g \cdot \frac{\text{league pace}}{\text{pace}_g} = s_{\text{home}} - "
-        r"s_{\text{away}} + h + \varepsilon_g",
-        "Every margin is adjusted to the league's average pace. One regression then finds the "
-        "strengths that fit all games at once, so each team is judged against its actual "
-        "opponents. Preseason strengths act as a starting guess that fades as games come in.",
-    ),
-    "Pythagorean": (
-        r"\text{win rate} = \frac{PF^{x}}{PF^{x} + PA^{x}} \qquad "
-        r"s = \sigma\,\Phi^{-1}(\text{win rate})",
-        "Points scored ($PF$) and allowed ($PA$) imply a win rate, which is converted to points. "
-        "It ignores the schedule, so an easy run of opponents flatters a team.",
-    ),
-    "Bradley-Terry": (
-        r"P(i \text{ beats } j) = \frac{1}{1 + e^{-(\beta_i - \beta_j + h)}}",
-        "Finds the strengths that best explain who beat whom. It ignores scores, so a win by 1 "
-        "counts the same as a win by 30.",
-    ),
-    "Home court only": (
-        r"m = h",
-        "The baseline. Every team is treated as average, so only home court matters. A model "
-        "that can't beat this has learned nothing about the teams.",
-    ),
-}
-
 st.title("Model lab")
 st.write("Which model predicts best, and can its probabilities be trusted?")
 st.caption(
     "Every prediction here was made before the game, using only earlier results. Parameters were "
-    f"fitted on {tuning.TUNE_FIRST}-{tuning.TUNE_LAST} only."
+    f"fitted on {tuning.TUNE_FIRST}-{tuning.TUNE_LAST} only. The Methods page explains each model."
 )
 
 _, backtests = load_backtests()
@@ -202,31 +169,3 @@ with st.expander("Data and method"):
         "teams in one season aren't independent, so small gaps mean little. Title odds can't be "
         "checked this way, because there is only one champion a year."
     )
-
-st.subheader("How the models work")
-for name, (formula, explanation) in FORMULAS.items():
-    with st.expander(name):
-        st.latex(formula)
-        st.markdown(explanation)
-        parameters = MODELS[name]().parameters
-        shown = {
-            "carry": "Share of last season's strength kept",
-            "preseason_sd": "Doubt about a team before the season (points)",
-            "settled_sd": "Doubt that never goes away (points)",
-            "noise": "Randomness of one game (points)",
-            "k": "Step size (K)",
-            "exponent": "Exponent (x)",
-        }
-        st.dataframe(
-            [
-                {"parameter": shown[key], "value": value}
-                for key, value in parameters.items()
-                if value
-            ],
-            hide_index=True,
-            width=460,
-            column_config={
-                "parameter": "Fitted parameter",
-                "value": st.column_config.NumberColumn("Value", format="%.2f"),
-            },
-        )

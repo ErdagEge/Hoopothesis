@@ -189,3 +189,17 @@ def test_espn_schedule_uses_the_eastern_date():
     game = clean.build_games(clean.parse_espn_schedule({"events": [event]})).iloc[0]
     assert game["date"] == pd.Timestamp("2027-05-07")
     assert (game["home"], game["away"], game["status"]) == ("sun", "lynx", "scheduled")
+
+
+def test_playoff_games_without_teams_are_left_out():
+    decided = {"season_type": 3, "type_abbreviation": "RD16"}
+    games = clean.build_games(raw_games(decided, {**decided, "home_id": -1, "away_id": -2}))
+    assert games["game_id"].tolist() == ["1"]
+
+
+def test_only_regular_season_games_of_one_season_count_as_called_off():
+    postponed = {"status_type_name": "STATUS_POSTPONED", "status_type_completed": False}
+    canceled = {**postponed, "status_type_name": "STATUS_CANCELED"}
+    raw = raw_games({}, postponed, canceled, {**postponed, "season_type": 3}, {"season": 2023})
+    assert clean.called_off(raw, 2024) == 2
+    assert clean.called_off(raw, 2023) == 0

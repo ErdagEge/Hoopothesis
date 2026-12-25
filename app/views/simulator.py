@@ -4,14 +4,15 @@ import charts
 import numpy as np
 import pandas as pd
 import streamlit as st
-from backtests import load_backtests, load_history, reactive_backtest, simulated
+from backtests import backtest_for, load_backtests, load_history, simulated
 from tables import load_tables, season_names
 
 from hoopothesis.config import UPCOMING_SEASON
+from hoopothesis.forecast import season_change_for
 from hoopothesis.league.playoffs import FIRST_LEAGUE_WIDE_SEASON
 from hoopothesis.league.standings import season_standings
 from hoopothesis.models import BASELINE, MODELS, PREFERRED
-from hoopothesis.sim import SEASON_CHANGE_SD, Adjustment, Scenario, season_state
+from hoopothesis.sim import Adjustment, Scenario, season_state
 
 COUNT = 10_000
 CHANCES = {"Title": "title", "Finals": "finals", "Playoffs": "playoffs", "Top seed": "top_seed"}
@@ -30,7 +31,7 @@ games = load_tables()["games"].query("season == @season")
 names = season_names(season)
 finished = games["home_win"].notna().all()
 if games["home_win"].notna().any():
-    dates = [day.date for day in log.days if day.season == season]
+    dates = log.mornings(season)
     as_of = date_box.select_slider(
         "Results known before",
         dates,
@@ -44,7 +45,7 @@ else:
 
 state = season_state(games, as_of)
 ahead = np.flatnonzero(~state.played)
-fitted = reactive_backtest(model_name, 1.0).ratings_on(season, as_of).home_advantage
+fitted = backtest_for(season, model_name).ratings_on(season, as_of).home_advantage
 
 
 def game_label(index: int, winner: str, loser: str) -> str:
@@ -177,8 +178,8 @@ with st.expander("Data and method"):
     st.markdown(
         "Each simulated season $k$ draws one set of team strengths $s$ from what the model "
         "believes, $\\hat{s}$, and how unsure it is, $\\Sigma$, plus an allowance of "
-        f"{SEASON_CHANGE_SD} points for teams changing later on. Those strengths last all season. "
-        "Every remaining game then gets a margin $m$, with home advantage $h$ and luck "
+        f"{season_change_for(season)} points for teams changing later on. Those strengths last "
+        "all season. Every remaining game then gets a margin $m$, with home advantage $h$ and luck "
         "$\\varepsilon$. The WNBA's tiebreakers set the seeds, and the playoffs are played game by "
         "game in that season's format. A what-if forecast reuses the same luck in every game, so "
         "it differs only because of your changes."

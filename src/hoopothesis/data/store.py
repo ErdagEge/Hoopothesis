@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from hoopothesis.config import data_dir
+from hoopothesis.config import UPCOMING_SEASON, data_dir
 from hoopothesis.data import clean, validate
-from hoopothesis.data.download import latest
+from hoopothesis.data.download import latest_files
 from hoopothesis.data.sources import SCHEDULES, TEAM_BOXES, UPCOMING_SCHEDULE
 
 TABLES = ("games", "team_games", "teams")
@@ -22,22 +22,21 @@ def build(root: Path | None = None, as_of: date | None = None) -> dict[str, pd.D
     root = root or data_dir()
     raw = root / "raw"
     schedules = [
-        pd.read_parquet(latest(raw, SCHEDULES, key, as_of), columns=clean.RAW_GAME_COLUMNS)
-        for key in SCHEDULES.keys
+        pd.read_parquet(path, columns=clean.RAW_GAME_COLUMNS)
+        for path in latest_files(raw, SCHEDULES, as_of)
     ]
     schedules += [
-        clean.parse_espn_schedule(
-            json.loads(latest(raw, UPCOMING_SCHEDULE, key, as_of).read_text())
-        )
-        for key in UPCOMING_SCHEDULE.keys
+        clean.parse_espn_schedule(json.loads(path.read_text()))
+        for path in latest_files(raw, UPCOMING_SCHEDULE, as_of)
     ]
     boxes = [
-        pd.read_parquet(latest(raw, TEAM_BOXES, key, as_of), columns=clean.RAW_BOX_COLUMNS)
-        for key in TEAM_BOXES.keys
+        pd.read_parquet(path, columns=clean.RAW_BOX_COLUMNS)
+        for path in latest_files(raw, TEAM_BOXES, as_of)
     ]
 
-    games = clean.build_games(pd.concat(schedules, ignore_index=True))
-    validate.check_games(games)
+    raw_games = pd.concat([table for table in schedules if len(table)], ignore_index=True)
+    games = clean.build_games(raw_games)
+    validate.check_games(games, waiting=clean.called_off(raw_games, UPCOMING_SEASON))
     tables = {
         "games": games,
         "team_games": clean.build_team_games(games, pd.concat(boxes, ignore_index=True)),

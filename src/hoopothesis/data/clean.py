@@ -122,12 +122,25 @@ def _days_since_last_game(games: pd.DataFrame) -> pd.DataFrame:
     return games
 
 
+def called_off(raw: pd.DataFrame, season: int) -> int:
+    """Regular-season games postponed or canceled so far.
+
+    ESPN adds a new game once a new date is set, and keeps the old one. Until then the season is
+    a game short.
+    """
+    dropped = raw["status_type_name"].isin(_NEVER_PLAYED) & (raw["season_type"] == _REGULAR)
+    return int((dropped & (raw["season"].astype(int) == season)).sum())
+
+
 def build_games(raw: pd.DataFrame) -> pd.DataFrame:
     """One row per real game, played or scheduled, with stable franchise IDs."""
+    # Later playoff rounds are listed before the teams are known, with negative team IDs.
+    undecided = (raw[["home_id", "away_id"]].astype(int) < 0).any(axis=1)
     raw = raw[
         (raw["season_type"] != _PRESEASON)
         & (raw["type_abbreviation"] != "ALLSTAR")
         & ~raw["status_type_name"].isin(_NEVER_PLAYED)
+        & ~undecided
     ].reset_index(drop=True)
 
     games = pd.DataFrame(

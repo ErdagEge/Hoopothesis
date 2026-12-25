@@ -15,3 +15,8 @@ FIRST_MODERN_RULES_SEASON = 2006
 def data_dir() -> Path:
     """Where raw snapshots and clean tables live. Override with HOOPOTHESIS_DATA."""
     return Path(os.environ.get("HOOPOTHESIS_DATA", "data"))
+
+
+def forecasts_dir() -> Path:
+    """Where dated forecasts are saved. Override with HOOPOTHESIS_FORECASTS."""
+    return Path(os.environ.get("HOOPOTHESIS_FORECASTS", "forecasts"))

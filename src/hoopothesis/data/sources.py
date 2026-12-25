@@ -12,7 +12,9 @@ _WEHOOP = "https://raw.githubusercontent.com/sportsdataverse/wehoop-wnba-data/ma
 _ESPN = "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba"
 
 _PAST_SEASONS = tuple(str(s) for s in range(FIRST_SEASON, LAST_COMPLETED_SEASON + 1))
-_UPCOMING_MONTHS = tuple(f"{UPCOMING_SEASON}{month:02d}" for month in range(5, 10))
+_UPCOMING_MONTHS = tuple(
+    f"{UPCOMING_SEASON}{month:02d}" for month in range(5, 12)
+)  # playoffs end by November
 
 
 @dataclass(frozen=True)
@@ -25,6 +27,10 @@ class Dataset:
     suffix: str
     # Keys that may still change, so they are downloaded again on every refresh.
     live_keys: frozenset[str] = frozenset()
+    # Keys that may not exist yet. They are left out until they do.
+    optional_keys: frozenset[str] = frozenset()
+    # JSON fields that change all the time and aren't used. Alone, they don't make a new snapshot.
+    ignored_fields: frozenset[str] = frozenset()
 
     def url_for(self, key: str) -> str:
         return self.url.format(key=key)
@@ -41,12 +47,13 @@ SCHEDULES = Dataset(
 TEAM_BOXES = Dataset(
     name="team_boxes",
     url=f"{_WEHOOP}/team_box/parquet/team_box_{{key}}.parquet",
-    keys=_PAST_SEASONS,
+    keys=(*_PAST_SEASONS, str(UPCOMING_SEASON)),
     suffix="parquet",
-    live_keys=frozenset({str(LAST_COMPLETED_SEASON)}),
+    live_keys=frozenset({str(LAST_COMPLETED_SEASON), str(UPCOMING_SEASON)}),
+    optional_keys=frozenset({str(UPCOMING_SEASON)}),  # published once the season starts
 )
 
-# wehoop has no file for the upcoming season yet. ESPN rejects date ranges for this
+# wehoop has no schedule for the upcoming season yet. ESPN rejects date ranges for this
 # endpoint but accepts whole months.
 UPCOMING_SCHEDULE = Dataset(
     name="upcoming_schedule",
@@ -54,6 +61,8 @@ UPCOMING_SCHEDULE = Dataset(
     keys=_UPCOMING_MONTHS,
     suffix="json",
     live_keys=frozenset(_UPCOMING_MONTHS),
+    optional_keys=frozenset(_UPCOMING_MONTHS[-2:]),
+    ignored_fields=frozenset({"tickets"}),
 )
 
 DATASETS = (SCHEDULES, TEAM_BOXES, UPCOMING_SCHEDULE)

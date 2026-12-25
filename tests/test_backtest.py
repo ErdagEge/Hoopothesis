@@ -105,10 +105,9 @@ def test_tuning_never_sees_later_seasons():
     assert len(log.before(2012).results.margin) == len(log.before(2012).games)
 
 
-def test_tuning_recovers_the_noise(monkeypatch):
-    monkeypatch.setattr(tuning, "TUNE_LAST", 2011)
+def test_tuning_recovers_the_noise():
     log = prepare(**simulated_tables(np.zeros((3, 12)), rounds=60))
-    fitted = tuning.tune(BASELINE(), log)
+    fitted = tuning.tune(BASELINE(), log, last=2011)
     assert fitted.noise == pytest.approx(11.0, abs=0.7)
 
 
